@@ -1,5 +1,7 @@
 # 物性の出典、回帰と予測の検証
 
+流動モデルでは段ごとの計算圧力を気液平衡に渡します。以下の実測照合は 101.3 kPa で行いました。ほかの圧力での混合物の平衡予測、流速・圧損・伝熱と代表泡の仮定はこの照合の対象外です。[流動の計算と限界](FLOW.md) も参照してください。
+
 ## データの採否
 
 H.-S. Lai, Y.-F. Lin, C.-H. Tu, J. Chem. Thermodynamics 68 (2014) 13–19, [DOI 10.1016/j.jct.2013.08.020](https://doi.org/10.1016/j.jct.2013.08.020) の [NIST ThermoML](https://trc.nist.gov/ThermoML/10.1016/j.jct.2013.08.020.html) を使用しました。Data distributed through the Journal of Chemical Thermodynamics ThermoML Archive. 固定圧力 101.3 kPa で水・エタノール・1,3-プロパンジオールの三組の二成分系と三成分系がそろいます。三成分の液は実験計画上 PDO 10、30、50 質量%の系列です。アプリの UI と回帰はモル分率です。

@@ -5,7 +5,7 @@ function createColumn(host, selectObject) {
   let canvas=renderer.domElement,copy=null
   canvas.setAttribute('aria-label','透明な10段蒸留塔。ドラッグで回転、ピンチで拡大、段をタップして選択')
   host.prepend(canvas)
-  const scene=new T.Scene(),camera=new T.PerspectiveCamera(31,1,.025,110)
+  const scene=new T.Scene(),drawFilm=filmRenderer(T,scene),camera=new T.PerspectiveCamera(31,1,.025,110)
   const control=new T.OrbitControls(camera,canvas)
   control.minDistance=.35;control.maxDistance=60;control.enableDamping=true;control.dampingFactor=.16
   control.zoomSpeed=1.2;control.panSpeed=.8;control.screenSpacePanning=true
@@ -19,7 +19,8 @@ function createColumn(host, selectObject) {
     const center=whole?V(.18,-.37,0):p
     const d=whole?far:Math.max(6.2,6*H/W)
     const offset=mode==='side'?V(-.96,.09,.28):mode==='inside'?V(-.10,.075,.88):V(-.235,.174,1)
-    if(mode!=='inside')offset.setLength(d)
+    if(mode==='bubble'){center.x=i%2?.41:-.41;center.y-=.12;offset.set(.07,.165,1).setLength(Math.max(3.42,2.9*H/W))}
+    else if(mode!=='inside')offset.setLength(d)
     else center.add(V(.18,-.035,-.27))
     goal={pos:center.clone().add(offset),center}
     if(snap){camera.position.copy(goal.pos);control.target.copy(center);goal=null;control.update()}
@@ -146,20 +147,19 @@ function createColumn(host, selectObject) {
     const y=trayY(i),sign=i%2?1:-1
     cyl(V(0,y-.03,0),1.211,.056,metal)
     hoop(V(0,y-.025,0),1.235,.035,dark);hoop(V(0,y+.007,0),1.248,.015,rim)
-    for(let q=0;q<2;q++){
-      const count=q?15:9,R=q?.83:.48
-      for(let k=0;k<count;k++){
-        const p=V(R*Math.cos(k*tau/count),y+.004,R*Math.sin(k*tau/count))
-        cyl(p,.045,.012,navy,yAxis,6)
-        cyl(p,.058,.024,dark,yAxis,6,true)
-      }
+    // Same centers as the representative orifices in flow.h
+    for(let cell=0;cell<6;cell++)for(let hole=0;hole<8;hole++){
+      const u=(cell+.35+.3*(hole&1))/6-.5
+      const p=V(2.04*sign*u,y+.004,((hole>>1)-1.5)*.023*14)
+      cyl(p,.022,.013,navy,yAxis,6)
+      cyl(p,.030,.018,dark,yAxis,6,true)
     }
     const x=sign*1.02,z=.17
-    box(V(x,y+.096,z),.042,.21,.63,metal)
+    box(V(x,y+.056,z),.042,.112,.63,metal)
     const bottom=i===10?-4.78:y-.73
     cyl(V(x,(y+bottom)/2,z),.132,y-bottom,clear,yAxis,16,true)
     hoop(V(x,bottom,z),.129,.018,rim)
-    conduit([[x,y+.19,z],[x,bottom,z]],.087,i,0,.25,false)
+    conduit([[x,y+.114,z],[x,bottom,z]],.087,i,0,.25,false)
     target(V(0,y+.32,0),1.24,.77,i)
     pool(i,V(0,y+.013,0),1.205,.43,3.65)
   }
@@ -205,10 +205,10 @@ function createColumn(host, selectObject) {
   cyl(V(cx,2.91,0),.571,.062,dark)
   pool(0,V(cx,2.96,0),.54,.48,1.8)
   target(V(cx,3.68,0),.94,1.65,0)
-  conduit([[cx-.2,2.93,0],[cx-.2,2.61,0],[1.72,2.61,0],[1.72,3.79,0],[1.04,3.79,0]],.106,0,0,.75)
+  conduit([[cx-.2,2.93,0],[cx-.2,2.61,0],[1.72,2.61,0],[1.72,3.96,0],[-1.02,3.96,0],[-1.02,3.66,.08]],.106,0,0,.75)
   cyl(V(1.72,2.98,0),.176,.28,dark);hoop(V(1.72,2.98,0),.185,.033,cyan)
   conduit([[cx+.2,2.93,0],[cx+.2,2.31,0],[4,2.31,0]],.11,'D')
-  conduit([[-4.11,-.14,.11],[-2.11,-.14,.11],[-2.11,-.31,.11],[-.93,-.31,.11]],.14,-1,0,.5)
+  conduit([[-4.11,-.14,.11],[-2.11,-.14,.11],[-2.11,-.31,.11],[-1.58,-.31,.11],[-1.58,-.31,-1.40],[1.02,-.31,-1.40],[1.02,-.31,-.15]],.14,-1,0,.5)
   conduit([[1.12,-5.12,.11],[2.27,-5.12,.11],[2.27,-5.37,.11],[3.84,-5.37,.11]],.125,'B')
   for(const [x,y] of [[-3.18,-.14],[3.5,2.31],[3,-5.37]]){
     cyl(V(x,y,.08),.20,.23,dark,side,18);cyl(V(x,y+.18,.08),.04,.30,metal)
@@ -239,7 +239,7 @@ function createColumn(host, selectObject) {
     anchors.push({el,id,p:V(...p),dx,dy})
   }
   // Particles are analytic point sprites. The camera can move between trays.
-  const N=5000,coords=new Float32Array(N*3),colors=new Float32Array(N*3),styles=new Float32Array(N*3)
+  const N=16000,coords=new Float32Array(N*3),colors=new Float32Array(N*3),styles=new Float32Array(N*3)
   const sprites=new T.BufferGeometry()
   for(const [key,a] of [['position',coords],['hue',colors],['style',styles]])sprites.setAttribute(key,new T.BufferAttribute(a,3).setUsage(T.DynamicDrawUsage))
   const material=new T.ShaderMaterial({
@@ -250,6 +250,7 @@ function createColumn(host, selectObject) {
   const cloud=new T.Points(sprites,material);cloud.frustumCulled=false;cloud.renderOrder=4;scene.add(cloud)
   let count
   function dot(x,y,z,size,c,alpha=1,bubble=0){
+    if(count>=N)return
     const p=3*count++
     coords[p]=x;coords[p+1]=y;coords[p+2]=z;styles[p]=size;styles[p+1]=alpha;styles[p+2]=bubble
     colors[p]=c[0];colors[p+1]=c[1];colors[p+2]=c[2]
@@ -261,7 +262,8 @@ function createColumn(host, selectObject) {
     const {d,mode,selected,phase,tint,stream}=state
     const time=d[0],liquid=phase!=='gas',gas=phase!=='liquid'
     if(goal){
-      camera.position.lerp(goal.pos,.19);control.target.lerp(goal.center,.19)
+      const ease=1-Math.exp(-Math.max(.008,state.elapsed)*12)
+      camera.position.lerp(goal.pos,ease);control.target.lerp(goal.center,ease)
       if(camera.position.distanceTo(goal.pos)<.0005){goal=null}
     }
     control.update();if(!redraw&&!goal&&!state.force)return diagnostics
@@ -278,12 +280,14 @@ function createColumn(host, selectObject) {
       selection.scale.setScalar(i===0?.65:i===11?1.45:1.30)
     }
     for(const {j,p,r,max,cap,mesh,lip,mat} of pools){
-      const a=32+24*j,n=d[a],h=Math.min(max,max*n/cap),flow=d[a+3],v=d[a+5],vin=d[a+4]
-      const c=tint(d,a+6,d[a+1],flow),speed=.8+Math.min(1.9,v)
-      mesh.visible=lip.visible=liquid&&h>.00003
+      const resolved=state.local&&j>0&&j<11
+      if(j>0)drawFilm(state,j,p,dot,far)
+      const a=32+24*j,n=d[a],h=resolved?Math.min(.47,17*state.local.data[j*128+8]):Math.min(max,max*n/cap),flow=d[a+3],v=d[a+5],vin=d[a+4]
+      const c=tint(d,a+6,d[a+1],flow,d[a+21])
+      mesh.visible=lip.visible=!resolved&&liquid&&h>.00003
       if(mesh.visible){
         mesh.scale.y=h;mesh.position.y=p.y+h*.5;lip.position.y=p.y+h
-        mat.uniforms.base.value.set(...c);mat.uniforms.clock.value=time
+        mat.uniforms.base.value.set(...c);mat.uniforms.clock.value=state.local?0:time
         lip.material.color.setRGB(...c.map(q=>Math.min(1,.07+q*q)))
         if(flow>.001&&j>0&&j<11){
           for(let k=0;k<12+flow*9;k++){
@@ -294,48 +298,50 @@ function createColumn(host, selectObject) {
         }
       }
       if(!gas)continue
-      const g=tint(d,a+9,d[a+20],v).map(q=>.16+.84*q)
-      if(j>0&&d[a+12]>1e-9){
+      const g=tint(d,a+9,d[a+20],v,d[a+21]).map(q=>.16+.84*q)
+      if(j>0&&d[a+12]>1e-7){
         const high=j===1?4.53:j===11?trayY(10):trayY(j-1)
         const L=high-p.y-h
         const m=Math.min(138,Math.ceil((far?52:84)*Math.max(v,d[a+12]/(j===1?.5:.25))))
         for(let k=0;k<m;k++){
-          const [u,w,z,b]=seeds[(k+11*j)%150],f=fract(u+time*speed*.91)
-          const ang=w*tau+.06*Math.sin(9*f+u*25),rr=Math.sqrt(z)*.94
+          const [u,w,z,b]=seeds[(k+11*j)%150],f=fract(u+time/(j===1?.14:.25))
+          const ang=w*tau,rr=Math.sqrt(z)*.94
           const sample=stream(j,1,j===1?.28*f:f)
           if(sample[0]<1e-6)continue
-          const vapor=tint(sample,1,sample[4],sample[0]).map(q=>.16+.84*q)
-          dot(rr*Math.cos(ang),p.y+h+L*f,rr*Math.sin(ang),.044+b*.063,vapor,.68,1)
+          const vapor=tint(sample,1,sample[4],sample[0],d[a+21]).map(q=>.16+.84*q)
+          dot(rr*Math.cos(ang),p.y+h+L*f,rr*Math.sin(ang),.022+b*.037,vapor,.44,0)
         }
       }
+      if(resolved||state.local&&j===11)continue
       const bubbleRate=j===11?v:vin
       if((h>.008||j===0)&&bubbleRate>1e-5){
-        const gc=j===0?tint(d,38,323.15,vin):j===11?g:tint(d,a+24+14,d[a+24+20]||d[a+1],vin)
+        const gc=j===0?tint(d,38,323.15,vin,101.3):j===11?g:tint(d,a+24+14,d[a+24+20]||d[a+1],vin)
         for(let k=0;k<Math.min(148,Math.ceil((far?60:121)*bubbleRate));k++){
-          const [u,w,z,b]=seeds[k],f=fract(u+time*1.7),ang=w*tau+.04*Math.cos(10*f)
+          const [u,w,z,b]=seeds[k],f=fract(u+time*(j===0?4:1.7)),ang=w*tau+.04*Math.cos(10*f)
           const rr=.99*Math.sqrt(z)*r
-          dot(p.x+rr*Math.cos(ang),p.y+(j===0?h+.79*(1-f):h*f),rr*Math.sin(ang),(.03+.058*b)*(.73+.52*f),gc.map(q=>.28+.72*q),.89,1)
+          dot(p.x+rr*Math.cos(ang),p.y+(j===0?h+.79*(1-f*f):h*f),rr*Math.sin(ang),(.03+.058*b)*(.73+.52*f),gc.map(q=>.28+.72*q),.89,1)
         }
       }
     }
     for(const line of pipes){
       const {samples,id,lag,r,n,gas:up}=line
       if(up?!gas:!liquid)continue
-      const steps=(far?2:3)*n
+      const fall=state.local&&id>=1&&id<=10&&!up
+      const steps=(fall?(far?4:7):(far?2:3))*n
       for(let k=0;k<steps;k++){
-        const f=fract(k/steps+time/(lag||1)),s=f*n,j=Math.floor(s)
+        const f=fract(k/steps+time/(up?.36:lag||1)),s=(fall?f*f:f)*n,j=Math.floor(s)
         let q,c
         if(lag){
           const a=stream(id,up,up?.28+.72*f:f);q=a[0];if(q<1e-6)continue
-          c=tint(a,1,a[4],q)
+          c=tint(a,1,a[4],q,id<0?101.3:d[53+24*id])
         }else{
           const top=id==='D'
           q=d[top?1:2];if(q<1e-6)continue
-          c=tint(d,top?38:302,d[top?33:297],q)
+          c=tint(d,top?38:302,d[top?33:297],q,d[top?53:317])
         }
         const p=cV.copy(samples[j]).lerp(samples[j+1],s-j)
         const pulse=k%19<3
-        dot(p.x,p.y,p.z,r*Math.min(1.82,.64+Math.sqrt(q)*1.1),pulse?c.map(q=>q*.65+.49):c,up?.46:.96,up)
+        dot(p.x,p.y,p.z,r*Math.min(1.82,.64+Math.sqrt(q)*1.1)*(fall?Math.sqrt(.3/(.16+f))*.94:1),pulse?c.map(q=>q*.65+.49):c,up?.46:.96,up)
       }
     }
     sprites.setDrawRange(0,count);for(const a of Object.values(sprites.attributes))a.needsUpdate=true

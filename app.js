@@ -49,8 +49,58 @@ for(let i=0;i<3;i++){
 }
 function highlight(id,k){[...$(id).children].forEach((b,i)=>{b.classList.toggle('on',k===i);b.setAttribute('aria-pressed',k===i)})}
 function tabs(id,f){[...$(id).children].forEach((b,i)=>b.onclick=()=>{highlight(id,i);f(i);dirty=true})}
+let flowOn=true,local,hydPanel=false,savedSpeed=2
+function panel(){
+  const tray=flowOn&&selected>=1&&selected<=10
+  $('readout').hidden=!tray
+  $('hydraulicData').hidden=!(tray&&hydPanel)
+  $('stats').hidden=$('composition').hidden=!!(tray&&hydPanel)
+  $('slow').hidden=!flowOn
+  highlight('physics',flowOn?0:1)
+  highlight('readout',hydPanel?1:0)
+  for(const [i,b] of Array.from($('physics').children).entries())b.disabled=(playing||!!tick)&&(i!==+!flowOn)
+  $('physicsHint').textContent=(playing||tick)?'空塔に戻すと方式を変更できます':flowOn?'各段を6区画に分けて計算':'初版の等圧・完全混合モデル'
+  for(const op of $('mode').options)if(['press','velocity'].includes(op.value))op.disabled=!flowOn
+  if(!flowOn&&['press','velocity'].includes(mode)){$('mode').value='mix';legend()}
+}
+tabs('readout',i=>{hydPanel=!!i;panel();dataUI()})
+tabs('physics',i=>{
+  if(playing||tick||!sim)return
+  flowOn=i===0;reset();panel()
+})
+$('slow').onclick=()=>{
+  if(speed===.05){rate(savedSpeed);scene.go('all');highlight('angles',0)}
+  else{
+    savedSpeed=$('rate').selectedIndex
+    if(!(selected>=1&&selected<=10))selectObject(6,true)
+    rate(5);scene.go('bubble',selected);highlight('angles',-1)
+    hydPanel=true;panel()
+  }
+  dirty=true
+}
+function hydInfo(){
+  const k=128*selected,a=local.data
+  const row=(label,s)=>'<div class="row"><span>'+label+'</span><b>'+s+'</b></div>'
+  const event=(name,val)=>'<div><small>'+name+'</small><b>'+Math.round(val).toLocaleString('ja-JP')+'</b></div>'
+  const signed=v=>(v>0?'+':'')+v.toFixed(3)
+  let s=row('段圧 / 圧力差',num(a[k],2)+' kPa ・ '+Math.round(a[k+1])+' Pa')
+  s+=row('平均液深 / 速さ',num(a[k+8]*1000,1)+' mm ・ '+num(a[k+10]*100,1)+' cm/s')
+  s+='<table><thead><tr><th>流れ順</th><th>深さ mm</th><th>cm/s</th><th>液温 °C</th></tr></thead><tbody>'
+  for(let i=0;i<6;i++){
+    const p=k+16+i*16
+    s+='<tr><th>'+['入口','2','3','4','5','堰'][i]+'</th><td>'+num(1000*a[p],1)+'</td><td class="delta">'+num(100*a[p+2],1)+'</td><td>'+(a[p]>.000001?num(a[p+1]-273.15,1):'—')+'</td></tr>'
+  }
+  s+='</tbody></table><small>代表泡の累計 ・ 実際の個数とは異なります</small>'
+  s+='<div class="events">'+event('発生',a[k+4])+event('合体',a[k+5])+event('破裂',a[k+6])+'</div>'
+  s+=row('泡の平均上昇速度',a[k+11]>.5?num(a[k+15]*100,1)+' cm/s':'—')
+  s+='<small>液への熱移動（kW）</small>'+row('顕熱 / 凝縮潜熱',signed(a[k+2]/1000)+' / '+signed(a[k+3]/1000))
+  s+='<small>気相への正味移動（mol/s）・ 負は凝縮</small>'
+  names.forEach((_,i)=>{s+='<div class="rate">'+key(i)+'<b>'+signed(a[k+12+i])+'</b></div>'})
+  $('hydraulicData').innerHTML=s
+}
+
 tabs('thermo',i=>{ideal=i;updateInputs();trend.mark(now[0])})
-function rate(i){speed=[.5,1,3,10,20][i];$('rate').selectedIndex=i;highlight('speeds',i)}
+function rate(i){speed=[.5,1,3,10,20,.05][i];$('slow').classList.toggle('on',i===5);$('slow').textContent=i===5?'倍率を戻す':'泡を観察';dirty=true;$('rate').selectedIndex=i;highlight('speeds',i)}
 tabs('speeds',rate);$('rate').onchange=()=>rate($('rate').selectedIndex)
 tabs('phase',i=>phase=['both','liquid','gas'][i])
 tabs('angles',i=>{
@@ -69,7 +119,7 @@ function sheet(id){
 for(const b of $('mobileTabs').children)b.onclick=()=>sheet(b.dataset.sheet)
 function selectObject(id,move){
   selected=id;$('tray').value=String(id);dirty=true
-  if(sim)dataUI()
+  panel();if(sim)dataUI()
   if(move&&typeof id==='number'&&id>=0){scene?.go('close',id);highlight('angles',2)}
   if(!move&&matchMedia('(max-width:940px)').matches)sheet('observations')
   if(!move&&document.body.classList.contains('wide'))document.body.classList.remove('wide')
@@ -79,9 +129,10 @@ for(const [id,step] of [['prev',-1],['next',1]])$(id).onclick=()=>selectObject(s
 $('products').onclick=e=>{const b=e.target.closest('button');if(b)selectObject(b.dataset.id,false)}
 const mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k)
 const ramp=[[.09,.23,.51],[.15,.86,.8],[1,.86,.34],[1,.33,.24]]
-function tint(data,a,t,q){
+function tint(data,a,t,q,pressure,velocity){
   if(mode!=='mix'){
-    const value=mode==='temp'?(t-298.15)/190:mode==='flow'?q/2:data[a+(+mode)]
+    if((mode==='press'&&!pressure)||(mode==='velocity'&&velocity==null))return [.32,.41,.5]
+    const value=mode==='press'?(pressure-101.3)/5:mode==='velocity'?Math.abs(velocity)/.10:mode==='temp'?(t-298.15)/190:mode==='flow'?q/2:data[a+(+mode)]
     const h=Math.max(0,Math.min(2.99999,value*3)),k=Math.floor(h)
     return mix(ramp[k],ramp[k+1],h-k)
   }
@@ -97,7 +148,7 @@ function tint(data,a,t,q){
 }
 function legend(){
   mode=$('mode').value
-  const limits=mode==='temp'?['25 °C','215 °C']:mode==='flow'?['0','≥2 mol/s']:['0%','100%']
+  const limits=mode==='press'?['101.3','≥106.3 kPa']:mode==='velocity'?['0','≥10 cm/s']:mode==='temp'?['25 °C','215 °C']:mode==='flow'?['0','≥2 mol/s']:['0%','100%']
   $('legend').innerHTML=mode==='mix'?[0,1,2].map(key).join(''):'<span>'+limits[0]+'</span><div class="gradient"></div><span>'+limits[1]+'</span>'
   dirty=true
 }
@@ -105,10 +156,17 @@ $('mode').onchange=legend
 function stream(j,up,t){return new Float64Array(sim.memory.buffer,sim.profile(j,up,t),5)}
 function dataUI(){
   const timed=d[0]>0
-  $('clock').textContent=num(d[0],1)
+  $('clock').textContent=num(d[0],speed===.05?2:1)
+  const watching=selected>=1&&selected<=10&&flowOn
+  $('flowBadge').hidden=!(watching&&speed===.05)
+  if(watching&&speed===.05){
+    const f=local.data,j=selected*128
+    $('flowBadge').textContent='第'+selected+'段 ・ '+num(f[j],2)+' kPa ・ '+(f[j+11]>.5?'上昇 '+num(f[j+15]*100,1)+' cm/s':(tick?'泡の発生待ち':'開始後に蒸気が必要です'))
+  }
   const status=!timed?'空の塔':d[3]>1e-5?'還流中':d[4]>1e-5?'凝縮中':d[301]>1e-5?'蒸気上昇':d[5]>1e-5?'昇温中':values[0]?'原料供給':'供給停止'
   $('status').textContent=playing?status:timed?'一時停止':'開始待ち'
   if(matchMedia('(max-width:940px)').matches&&!$('observations').classList.contains('shown'))return
+  if(watching&&hydPanel)hydInfo()
   const current=typeof selected==='number'&&selected>=0
   const s=32+24*(current?selected:selected==='B'?11:0)
   const inlet=selected===-1||selected==='R'
@@ -124,7 +182,7 @@ function dataUI(){
   $('stats').innerHTML=stat(x?'液温':y?'気相温度':'温度',temp?num(temp-273.15,1):'—','°C')+
       stat(current?'保有液量':'流量',current?num(n):num(flow,3),current?'mol':'mol/s')+
       (current?metric('液流入',d[s+2])+metric('液流出',flow)+metric('蒸気流入',d[s+4])+metric('蒸気流出',d[s+5])+
-      '<small style="grid-column:span 2">流量の単位は mol/s</small>':inlet?'<small style="grid-column:span 2">管中央の流れ ・ 管内 '+num(n,3)+' mol</small>':'')
+      '<small style="grid-column:span 2">流量の単位は mol/s</small>'+(flowOn?(selected===11?metric('底圧',d[s+21])+'<small>kPa</small>'+metric('加熱',d[5])+'<small>kW</small>':selected===0?metric('除熱',d[6])+'<small>kW</small>':''):''):inlet?'<small style="grid-column:span 2">管中央の流れ ・ 管内 '+num(n,3)+' mol</small>':'')
   const row=(value,i)=>'<span>'+(value?pct(value[i]):'—')+'</span>'
   $('composition').innerHTML='<div class="comps"><small>組成 / mol%</small><small>液相</small><small>気相</small>'+
     names.map((_,i)=>key(i)+row(x,i)+row(y,i)).join('')+'</div><div class="barname">液相'+bar(x)+'</div><div class="barname">気相'+bar(y)+'</div>'
@@ -135,15 +193,15 @@ function dataUI(){
   $('note').innerHTML='<b>'+status+'</b> 実加熱 '+num(d[5],1)+' kW ・ 還流 '+num(d[3],2)+' mol/s'
 }
 function run(flag){
-  playing=flag
+  playing=flag;panel()
   document.body.classList.toggle('running',flag)
   $('play').innerHTML='<i data-icon>'+icon(flag?'pause':'play')+'</i><strong>'+(flag?'一時停止':tick?'再開':'開始')+'</strong>'
-  if(!flag){d.set(now);before.set(now);acc=0}
+  if(!flag&&tick===0){local.blend(1);d.set(now);before.set(now);acc=0}
   dirty=true
 }
 function reset(){
-  tick=acc=0;sim.reset();updateInputs();now.set(new Float64Array(sim.memory.buffer,sim.snapshot(),320))
-  trend.clear();trend.record(now);run(false)
+  tick=acc=0;sim.reset();sim.flow_mode(+flowOn);updateInputs();now.set(new Float64Array(sim.memory.buffer,sim.snapshot(),320))
+  local.reset();trend.clear();trend.record(now);run(false)
 }
 $('reset').onclick=reset;$('play').onclick=()=>run(!playing)
 $('helpBtn').onclick=()=>$('help').showModal()
@@ -157,10 +215,12 @@ function frame(ms){
   if(playing&&!document.hidden){
     acc+=Math.min(1,elapsed)*speed
     while(acc>=.05){
+      if(flowOn&&acc<.1)local.prepare(selected)
       before.set(now);sim.step(.05);tick++;acc-=.05
       now.set(new Float64Array(sim.memory.buffer,sim.snapshot(),320))
       if(tick%10===0)trend.record(now)
     }
+    if(flowOn)local.blend(acc/.05)
     for(let k=0;k<320;k++)d[k]=before[k]+(now[k]-before[k])*acc/.05
     // Avoid mixing an undefined composition with the first valid composition.
     for(let j=0;j<12;j++){
@@ -175,7 +235,7 @@ function frame(ms){
   if(dirty||ms-lastPaint>160&&playing){
     lastPaint=ms;dirty=false;dataUI();trend.update()
   }
-  stats=scene.draw({force,elapsed,running:playing,d,selected,mode,phase,tint,stream})
+  stats=scene.draw({force,elapsed,local:flowOn?local:null,d,selected,mode,phase,tint,stream})
   frames++;requestAnimationFrame(frame)
 }
 function failure(error){
@@ -187,6 +247,7 @@ window.addEventListener('error',e=>{if(e.error)failure(e.error)})
 async function start(){
   legend()
   sim=(await WebAssembly.instantiate(modelBytes,{env:Math})).instance.exports
+  local=flowReader(sim)
   scene=createColumn($('viewport'),selectObject)
   selectObject(6,true);scene.go('all',6,true);highlight('angles',0)
   reset();$('play').disabled=false;requestAnimationFrame(frame)

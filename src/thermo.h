@@ -44,11 +44,11 @@ static double pp(const double *x,double *partial,double t,int ideal){
     return sum;
 }
 // Safeguarded secant on log pressure. Previous bubble point is only a guess.
-static double bubble(const double *x,double *y,int ideal,double guess){
+static double bubble(const double *x,double *y,int ideal,double guess,double pressure){
     double a=330,b=500,t=clamp(guess,331,499),prev=0,err=0,s=1;
     for(int k=0;k<34;k++){
         s=pp(x,y,t,ideal);
-        double z=log(s/P);
+        double z=log(s/pressure);
         if(__builtin_fabs(z)<1e-10)break;
         if(z>0)b=t;else a=t;
         double d=k>0?(t-prev)/(z-err):28;
@@ -62,6 +62,6 @@ static double bubble(const double *x,double *y,int ideal,double guess){
 double test_psat(int i,double t){return i>=0&&i<NC?sat[i](t):0;}
 double test_bubble(double w,double e,double p,int ideal,int out){
     double x[NC]={w,e,p},y[NC];
-    double t=bubble(x,y,ideal,370);
+    double t=bubble(x,y,ideal,370,P);
     return out>=1&&out<=NC?y[out-1]:t;
 }

@@ -54,20 +54,22 @@ void configure(double flow,double w,double e,double d,double kW,double R,int ide
     lab.rate=clamp(flow,0,2);lab.power=1000*clamp(kW,0,65);
     lab.ratio=clamp(R,0,6);lab.ideal=ideal!=0;
 }
+#include "flow.h"
 void reset(void){
+    reset_flow();
     memset(&lab,0,sizeof lab);
     configure(1,.4,.35,.25,45,1.25,0);
     for(int j=0;j<NS;j++)lab.s[j].boil=370;
 }
 // The incoming gas joins the liquid inventory. Flash one explicit increment,
 // limiting each removal by what is present. Residual enthalpy stays in the pool.
-static Parcel contact(Tray *s,Parcel in,int j,double dt){
+static Parcel contact(Tray *s,Parcel in,int j,double dt,double pressure,double fraction){
     Parcel *l=&s->liq,v={0};
     // The uncontacted fraction bypasses a partly wetted tray.
     Parcel bypass={0};
     if(j>0&&j<LAST){
-        double wet=clamp(sum(l->n)/.6,0,1);
-        if(wet<1e-8)return in;
+        double wet=hydro.active?fraction:clamp(sum(l->n)/.6,0,1);
+        if((!hydro.active&&wet<1e-8)||sum(l->n)<1e-12)return in;
         bypass=take(&in,1-wet);
     }
     mix(l,&in,1);
@@ -85,7 +87,7 @@ static Parcel contact(Tray *s,Parcel in,int j,double dt){
         l->h+=lab.Q*dt;lab.heat+=lab.Q*dt;
     }
     if(temp(l)<330)return bypass;
-    double tb=s->boil=bubble(x,y,lab.ideal,s->boil);
+    double tb=s->boil=bubble(x,y,lab.ideal,s->boil,pressure);
     double excess=l->h-dot(l->n,CP)*(tb-REF);
     if(excess<=0)return bypass;
     // Frozen equilibrium ratios and implicit partition, using vapor/liquid
@@ -107,6 +109,7 @@ static Parcel contact(Tray *s,Parcel in,int j,double dt){
     mix(l,&v,-1);mix(&v,&bypass,1);
     return v;
 }
+#include "crossflow.h"
 void step(double dt){
     // Fixed during a run. All supported steps divide 0.25 s exactly.
     if(!lab.dt)lab.dt=dt==.025||dt==.0125||dt==.01||dt==.0625?dt:.05;
@@ -122,18 +125,28 @@ void step(double dt){
     f=(Parcel){0};
     EACH(i)f.n[i]=lab.rate*lab.z[i]*dt;
     mix(&lab.F,&f,1);push(&lab.feed,f,.5);
+    double pressure=P;
     for(int j=0;j<NS;j++){
         Tray *s=&lab.s[j];
         s->lin=sum(li[j].n)/dt;s->vin=sum(vi[j].n)/dt;
-        mix(&s->liq,&li[j],1);
-        Parcel v=contact(s,vi[j],j,dt);
+        int cross=hydro.active&&j>0&&j<LAST;
+        hydro.tr[j].p=pressure;
+        Parcel l={0},v;
+        if(cross){
+            v=across(j,li[j],vi[j],dt,&l);
+            pressure+=hydro.tr[j].drop*.001;
+        }else{
+            mix(&s->liq,&li[j],1);
+            v=contact(s,vi[j],j,dt,pressure,1);
+        }
         s->vout=sum(v.n)/dt;norm(s->y,&v);
         s->gasK=s->vout>1e-10?REF+(v.h-dot(v.n,HV))/dot(v.n,CP):0;
         if(j)push(&s->up,v,j==1?.5:.25);
         double n=sum(s->liq.n);
         double crest=j==0?1:j==LAST?5:2;
         double flow=clamp((n-crest)*(j==LAST?1.0:2.0),0,n/dt);
-        Parcel l=n>0?take(&s->liq,flow*dt/n):(Parcel){0};
+        if(cross)flow=sum(l.n)/dt;
+        else if(n>0)l=take(&s->liq,flow*dt/n);
         s->lout=flow;
         if(j==0){
             Parcel d=take(&l,1/(1+lab.ratio));mix(&lab.top,&d,1);
@@ -142,6 +155,19 @@ void step(double dt){
         if(j==LAST){lab.Btm=flow;mix(&lab.base,&l,1);}
         else push(&s->down,l,j==0?.75:.25);
         s->K=sum(s->liq.n)>1e-12?temp(&s->liq):0;
+        if(hydro.active&&j==LAST){
+            // Diagnostic lanes only. The kettle has one mixed mass inventory.
+            Channel *f=&hydro.tr[j];
+            double gasVol=s->vout*8.314462618*s->gasK/(1000*pressure);
+            double diameter=departure();
+            int count=(int)(dt/.005+.999999);
+            EACHX(k){
+                f->c[k]=(Parcel){0};
+                mix(&f->c[k],&s->liq,1./NX);
+                f->q[k]=gasVol/NX;
+                for(int u=0;u<count;u++)disperse(f,k,dt/count,diameter);
+            }
+        }
     }
 }
 double *snapshot(void){
@@ -156,6 +182,7 @@ double *snapshot(void){
         a[12]=sum(s->up.hold.n);a[13]=sum(s->down.hold.n);
         norm(a+14,&s->up.hold);norm(a+17,&s->down.hold);
         a[20]=s->gasK;
+        if(hydro.active)flow_snapshot(j,a);else a[21]=a[22]=a[23]=0;
         mix(&all,&s->liq,1);mix(&all,&s->up.hold,1);mix(&all,&s->down.hold,1);
     }
     EACH(i){

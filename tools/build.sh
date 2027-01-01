@@ -3,8 +3,9 @@
 set -eu
 zig cc -target wasm32-freestanding -O3 -nostdlib -fno-builtin \
  -Wl,--no-entry -Wl,--export=reset -Wl,--export=configure -Wl,--export=step \
- -Wl,--export=snapshot -Wl,--export=profile -Wl,--export=test_bubble \
+ -Wl,--export=snapshot -Wl,--export=observe -Wl,--export=sample -Wl,--export=flow_mode -Wl,--export=details -Wl,--export=bubbles -Wl,--export=profile -Wl,--export=test_bubble \
  -Wl,--export=test_psat -Wl,--export-memory -s src/model.c -o model.wasm
 node tools/embed.cjs
 node tests/check.cjs
 node tests/pure.cjs
+node tests/flow.cjs
