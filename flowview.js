@@ -42,6 +42,7 @@ function flowReader(api){
 // The rendering module receives only a copy of each tray's display values.
 function filmRenderer(device,wasm){
   const {rings,segments}=device
+  const mesh=new Float32Array(wasm.memory.buffer,wasm.meshPtr(),36*32*24)
   const input=new Float32Array(wasm.memory.buffer,wasm.input(),30)
   const field=new Float32Array(wasm.memory.buffer,wasm.field(),288)
   const unit=Array.from({length:segments},(_,n)=>[Math.cos(2*Math.PI*n/segments),Math.sin(2*Math.PI*n/segments)])
@@ -68,7 +69,7 @@ function filmRenderer(device,wasm){
       heights[k]=level(data[q+10])
       rgb[k]=tint(data,q+6,data[q+1],d[stage+3],data[q+9],data[q+2])
     }
-    const eta=kettle?null:local.wave(j)
+    const eta=kettle?null:local.wave(j),grid=kettle?null:state.grid
     // Bilinear interpolation of the 18 x 16 grid, in flow coordinates.
     function ripple(x,z){
       const q=Math.max(0,Math.min(16.99999,x*(18/2.04)+8.5))
@@ -80,7 +81,7 @@ function filmRenderer(device,wasm){
       if(kettle)return Math.min(1.14,d[stage]*1.14/7.3)
       const t=at(x),i=Math.floor(t),f=t-i
       const h=heights[i]*(1-f)+heights[Math.min(i+1,5)]*f
-      return h+Math.max(-.45*h,Math.min(.45*h,30*ripple(x,z)))
+      return h+Math.max(-.45*h,Math.min(.45*h,30*ripple(x,z)+(grid?grid.relief(j,x,z):0)))
     }
     const near=!far&&j===state.selected
     if(!kettle&&phase!=='gas'&&d[stage]>1e-7){
@@ -88,17 +89,26 @@ function filmRenderer(device,wasm){
         input.set([heights[k],...rgb[k],data[m+27+16*k]],k*5)
       }
       field.set(eta)
-      wasm.sheet(0,p.y,1.201,dir,+near)
+      if(grid)grid.sheet(wasm,mesh,j,p,dir,near,state.mode,data[m+25])
+      else wasm.sheet(0,p.y,1.201,dir,+near)
       // Surface chevrons follow the integrated signed face velocity.
       for(let k=0;k<6;k++){
         const a=m+16+16*k,u=data[a+2]
         if(Math.abs(u)<.00015||heights[k]<.004)continue
         for(let row=0;row<(far?1:3);row++){
           const z=[.42,-.41,.02][row],run=data[a+3]/.0225+row*.38
-          const x=((k+run-Math.floor(run))/6-.5)*2.04,head=Math.sign(u)
+          const x=((k+run-Math.floor(run))/6-.5)*2.04
+          let ux=u,uz=0
+          if(grid){
+            const field=grid.planes[j],o=grid.idx(x,z)
+            ux=field[o];uz=field[o+1]
+          }
+          const norm=Math.hypot(ux,uz)
+          if(norm<.00015)continue
+          ux/=norm;uz/=norm
           for(let pt=far?0:-3;pt<=(far?0:3);pt++){
-            const q=x-head*Math.abs(pt)*.014
-            dot(dir*q,p.y+surface(q,z+pt*.016)+.008,z+pt*.016,far?.034:.020,[.77,.98,1],.65)
+            const q=x-ux*Math.abs(pt)*.014-uz*pt*.016,w=z+ux*pt*.016-uz*Math.abs(pt)*.014
+            dot(dir*q,p.y+surface(q,w)+.008,w,far?.034:.020,[.77,.98,1],.65)
           }
         }
       }
@@ -132,7 +142,9 @@ function filmRenderer(device,wasm){
         }
       }
     }
+    if(grid&&near&&state.mode==='stream')grid.plume(j,dir,p,dot,phase)
     if(phase==='liquid')return
+    const drops=[]
     const [a,b,t]=local.samples(j)
     const base=state.d[stage+5]>1e-7?stage+9:kettle?stage+6:stage+24+14
     const gas=tint(d,base,d[stage+20]||d[stage+1],d[stage+4],data[m]).map(v=>.24+.76*v)
@@ -143,7 +155,7 @@ function filmRenderer(device,wasm){
       const born=b[k+6]===1&&(!a[k+6]||a[k+7]!==b[k+7])
       if(born){
         const x=(b[k]/.135-.5)*2.04,H=surface(x,14*b[k+2])
-        if(H>.003)dot(x*dir,p.y+Math.min(H,level(t*b[k+1])),14*b[k+2],b[k+3]*20*Math.sqrt(t),gas,.98,1)
+        if(H>.003)dot(x*dir,p.y+Math.min(H,level((grid&&b[k+5]>.0051?1:t)*b[k+1])),14*b[k+2],b[k+3]*20*Math.sqrt(t),gas,.98,1)
         continue
       }
       if(!a[k+6])continue
@@ -154,7 +166,10 @@ function filmRenderer(device,wasm){
       const dia=(same?sample(k,3):a[k+3])*15
       if(a[k+6]===1){
         if(H<.003)continue
-        dot(x*dir,p.y+y,z,dia*1.35,gas,.98,1)
+        const slip=(same?sample(k,4):a[k+4])-(grid?grid.metrics[j][4]:0)
+        const we=(data[m+122]||950)*dia/15*slip*slip/(data[m+124]||.04)
+        const shape=grid?1+.38*we/(we+8):1
+        dot(x*dir,p.y+y,z,dia*1.35*Math.cbrt(shape),gas,.98,shape)
       }else if(H>.002){
         // Only actual surface arrivals (kind 2) trigger this transient.
         const age=a[k+5]+.005*t,life=Math.min(1,age/.034)
@@ -185,11 +200,26 @@ function filmRenderer(device,wasm){
             if(dy<=0)continue
             const shift=n?(n===1?1:-1)*t*speed*7:0
             const rx=x+shift,rz=z+.36*shift
-            dot(rx*dir,p.y+surface(rx,rz)+46*dy,rz,dia*(n?.31:.52),light,.97,1)
+            if(grid&&near){
+              // Representative spray: inelastic collision of approaching droplets.
+              const bead=[rx,rz,dy,dia*(n?.31:.52),v-9.81*t,n===0?0:n===1?speed*.5:-speed*.5,k]
+              let merged=false
+              for(const other of drops){
+                if(other[6]===k)continue
+                const dx=(rx-other[0])/15,dz=(rz-other[1])/14,dh=dy-other[2]
+                if(dx*dx+dz*dz+dh*dh>((other[3]+bead[3])/30)**2)continue
+                if(dx*(bead[5]-other[5])+dh*(bead[4]-other[4])>=0)continue
+                const vol=other[3]**3+bead[3]**3,frac=bead[3]**3/vol
+                for(const i of [0,1,2,4,5])other[i]+=frac*(bead[i]-other[i])
+                other[3]=Math.cbrt(vol);merged=true;break
+              }
+              if(!merged)drops.push(bead)
+            }else dot(rx*dir,p.y+surface(rx,rz)+46*dy,rz,dia*(n?.31:.52),light,.97,1)
           }
         }
       }
     }
+    for(const [x,z,h,size] of drops)dot(dir*x,p.y+surface(x,z)+46*h,z,size,[.80,.96,1],.97,1)
   }
   return {draw,flush,pool}
 }

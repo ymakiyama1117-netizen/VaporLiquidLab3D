@@ -18,7 +18,7 @@ static void films(Channel *f,int k,Parcel *l,const Parcel *in,Parcel *v){
     double liquid=agitation*ROOT(.75/f->mu[k])*ROOT(.0032/f->d32[k]);
     EACH(i){
         double slope=x[i]>1e-14?eq[i]/(x[i]*p):sat[i](t)/p;
-        f->kfilm[k][i]=1/(1/(kg0[i]*agitation)+slope*concentration/(kl0[i]*liquid));
+        f->kfilm[k][i]=(enabled?district[f-hydro.tr].gain[k]:1)/(1/(kg0[i]*agitation)+slope*concentration/(kl0[i]*liquid));
         eq[i]/=total;
     }
     // Through gas exchanges pairs; net boiling/condensation is set by

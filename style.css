@@ -166,3 +166,40 @@ button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touc
 #flowBadge{font-variant-numeric:tabular-nums;contain:layout paint}
 #speeds button{padding-inline:8px}
 @media(min-width:941px) and (max-width:1100px){#speeds button{padding-inline:5px}}
+
+#physics button,#thermo button{padding:0 4px;font-size:12px}
+#inspect{position:absolute;top:10px;right:10px;min-height:36px;z-index:1;background:#0a202eed;color:#77eadd;border-color:#387474;box-shadow:0 3px 9px #04132245}
+#inspect:hover{background:#1a444c}
+#fieldDialog{width:min(510px,96vw);max-height:95dvh;overscroll-behavior:contain}
+#fieldDialog::backdrop{backdrop-filter:none;background:#020914db}
+#fieldTime{font-size:13px;font-weight:500;color:var(--accent);font-variant-numeric:tabular-nums}
+.fieldBody{display:grid;padding:14px 17px;gap:12px}
+.fieldBody .row{gap:8px}
+#fieldCanvas{display:block;width:100%;height:clamp(245px,43dvh,398px);background:radial-gradient(ellipse at 50% 60%,#113048,#081424 80%);border-radius:12px;touch-action:none;cursor:crosshair}
+#fieldTray{flex:1;min-width:0}
+#dimension{flex:1.5}
+#fieldVariable{width:43%;min-width:0}
+#fieldBar{position:relative;padding-top:13px;display:flex;justify-content:space-between;flex:1;font-size:11px;font-variant-numeric:tabular-nums}
+#fieldBar:before{content:'';position:absolute;top:0;left:0;right:0;border-radius:4px;height:7px;background:linear-gradient(90deg,#163469,#127ca6,#37dcc0,#ffdc72,#ff6847)}
+#fieldStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;font-size:11px;color:#a3bed1}
+#fieldStats div{border-radius:8px;background:#0a1726;padding:7px 6px}
+#fieldStats b{display:block;color:white;margin-top:4px;font-size:clamp(11px,3.25vw,14px);font-variant-numeric:tabular-nums;white-space:nowrap}
+#fieldHint{font-size:12px;color:#b4cbdc;min-height:34px;line-height:1.5}
+#sliceRow{display:flex;align-items:center;gap:10px;font-size:12px;white-space:nowrap}
+#slice{flex:1;min-width:0;accent-color:var(--accent);background:none;appearance:auto;height:21px}
+#fieldPlay{color:#092625;background:var(--accent);flex:1}
+#fieldZoom{flex:1}
+@media(max-width:940px){#inspect{font-size:12px;padding:0 9px;top:7px;right:7px}#fieldDialog .cap{min-height:43px}.fieldBody{gap:9px;padding:10px 12px}#dimension button{font-size:12px}#fieldCanvas{height:min(88vw,41dvh)}}
+@media(max-height:520px) and (max-width:940px){#inspect{top:auto;bottom:51px}#fieldCanvas{height:250px}}
+
+#inspect.below{top:auto;bottom:12px}
+@media(max-height:520px) and (max-width:940px){#inspect.below{bottom:52px}}
+
+body.fieldOpen>main,body.fieldOpen>header,body.fieldOpen>footer,body.fieldOpen>#mobileTabs{visibility:hidden}
+#fieldDialog{box-shadow:none;contain:paint;background:#0f1e2e}
+#fieldCanvas{background:#081626;contain:strict;image-rendering:pixelated;transform:translateZ(0)}
+#fieldStats,#fieldBar{contain:layout paint}
+
+#actualRate{position:absolute;top:10px;left:10px;padding:6px 8px;color:#fed88f;background:#142434e6;border:1px solid #63563f;border-radius:8px;font-size:11px;z-index:1;pointer-events:none}
+body:not(.running) #fieldCanvas{image-rendering:auto}
+@media(max-height:520px) and (max-width:940px){#actualRate{top:8px;left:auto;right:10px}}

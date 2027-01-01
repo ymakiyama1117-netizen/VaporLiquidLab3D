@@ -33,8 +33,9 @@ function updateInputs(){
     $('share'+i).textContent=z[i]+'%'
   }
   $('feedBar').innerHTML=bar(z.map(x=>x/100))
-  $('source').textContent=ideal?'理想溶液の比較用仮定 ・ 活量係数 1':'二成分の実測値から係数を回帰'
+  $('source').textContent=ideal===2?'追加の温度項を二成分の実測から回帰':ideal?'理想溶液の比較用仮定 ・ 活量係数 1':'二成分の実測値から係数を回帰'
   highlight('thermo',ideal)
+  queue?.discard()
   sim?.configure(values[0],...z,values[1],values[2],ideal)
   dirty=true
 }
@@ -49,24 +50,28 @@ for(let i=0;i<3;i++){
 }
 function highlight(id,k){[...$(id).children].forEach((b,i)=>{b.classList.toggle('on',k===i);b.setAttribute('aria-pressed',k===i)})}
 function tabs(id,f){[...$(id).children].forEach((b,i)=>b.onclick=()=>{highlight(id,i);f(i);dirty=true})}
-let flowOn=true,local,hydPanel=false,savedSpeed=2
+let cfdOn=true,queue,grid,inspector,flowOn=true,local,hydPanel=false,savedSpeed=2
 function panel(){
   const tray=flowOn&&selected>=1&&selected<=10
   $('readout').hidden=!tray
   $('viewSieve').hidden=$('hydraulicData').hidden=!(tray&&hydPanel)
   $('stats').hidden=$('composition').hidden=!!(tray&&hydPanel)
   $('slow').hidden=!flowOn
-  highlight('physics',flowOn?0:1)
+  const choice=cfdOn?0:flowOn?2:1
+  highlight('physics',choice)
+  $('inspect').hidden=!cfdOn
+  for(const op of $('mode').options)if(['curl','void','stream'].includes(op.value))op.disabled=!cfdOn
+  if(!cfdOn&&['curl','void','stream'].includes(mode)){$('mode').value='mix';legend()}
   highlight('readout',hydPanel?1:0)
-  for(const [i,b] of Array.from($('physics').children).entries())b.disabled=(playing||!!tick)&&(i!==+!flowOn)
-  $('physicsHint').textContent=(playing||tick)?'空塔に戻すと方式を変更できます':flowOn?'各段を6区画に分けて計算':'初版の等圧・完全混合モデル'
+  for(const [i,b] of Array.from($('physics').children).entries())b.disabled=(playing||!!tick)&&(i!==choice)
+  $('physicsHint').textContent=(playing||tick)?'空塔に戻すと方式を変更できます':cfdOn?'各段で平面流と2穴周辺の立体流を計算':flowOn?'各段を6区画に分けて計算':'初版の等圧・完全混合モデル'
   for(const op of $('mode').options)if(['press','velocity'].includes(op.value))op.disabled=!flowOn
   if(!flowOn&&['press','velocity'].includes(mode)){$('mode').value='mix';legend()}
 }
 tabs('readout',i=>{hydPanel=!!i;panel();dataUI()})
 tabs('physics',i=>{
   if(playing||tick||!sim)return
-  flowOn=i===0;reset();panel()
+  flowOn=i!==1;cfdOn=i===0;reset();panel()
 })
 $('slow').onclick=()=>{
   if(speed<=.05)rate(savedSpeed)
@@ -104,7 +109,14 @@ function hydInfo(){
   }
   s+='</tbody></table><small>代表泡の累計 ・ 実際の個数とは異なります</small>'
   s+='<div class="events">'+event('発生',a[k+4])+event('合体',a[k+5])+event('破裂',a[k+6])+'</div>'
-  s+=row('泡の平均上昇速度',a[k+11]>.5?num(a[k+15]*100,1)+' cm/s':'—')
+  if(cfdOn){
+    const r=grid.metrics[selected]
+    s+=row('代表泡の分裂',Math.round(r[13]).toLocaleString('ja-JP')+' 回')
+    s+=row('平面流速 RMS',num(r[0]*100,2)+' cm/s')
+    s+=row('局所の最大上下速度',num(r[7]*100,2)+' cm/s')
+    s+=row('区画4の接触補正',num(r[19]||1,3)+' 倍')
+  }
+  s+=row('泡の平均上昇速度' ,a[k+11]>.5?num(a[k+15]*100,1)+' cm/s':'—')
   s+=row('平均径 D₃₂ / 界面積',a[k+115]>1e-8?num(a[k+114]*1000)+' mm ・ '+num(a[k+115],3)+' m²':'—')
   s+='<small>熱移動 ・ 温度</small>'
   s+=row('壁 / トレー',num(a[k+119]-273.15,1)+' / '+num(a[k+120]-273.15,1)+' °C')
@@ -125,6 +137,7 @@ function hydInfo(){
 
 tabs('thermo',i=>{ideal=i;updateInputs();trend.mark(now[0])})
 function rate(i){
+  queue?.discard();acc=Math.min(.049999,acc);actual=fpsStart=0
   if(speed<=.05&&i<5){scene.go('all');highlight('angles',0)}
   speed=[.5,1,3,10,20,.05,.02][i]
   $('slow').classList.toggle('on',i>=5)
@@ -163,9 +176,10 @@ $('products').onclick=e=>{const b=e.target.closest('button');if(b)selectObject(b
 const mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k)
 const ramp=[[.09,.23,.51],[.15,.86,.8],[1,.86,.34],[1,.33,.24]]
 function tint(data,a,t,q,pressure,velocity){
+  if(mode==='void'||mode==='curl')return [.32,.41,.5]
   if(mode!=='mix'){
-    if((mode==='press'&&!pressure)||(mode==='velocity'&&velocity==null))return [.32,.41,.5]
-    const value=mode==='press'?(pressure-101.3)/5:mode==='velocity'?Math.abs(velocity)/.10:mode==='temp'?(t-298.15)/190:mode==='flow'?q/2:data[a+(+mode)]
+    if((mode==='press'&&!pressure)||((mode==='velocity'||mode==='stream')&&velocity==null))return [.32,.41,.5]
+    const value=mode==='press'?(pressure-101.3)/5:(mode==='velocity'||mode==='stream')?Math.abs(velocity)/.10:mode==='temp'?(t-298.15)/190:mode==='flow'?q/2:data[a+(+mode)]
     const h=Math.max(0,Math.min(2.99999,value*3)),k=Math.floor(h)
     return mix(ramp[k],ramp[k+1],h-k)
   }
@@ -181,11 +195,18 @@ function tint(data,a,t,q,pressure,velocity){
 }
 function legend(){
   mode=$('mode').value
-  const limits=mode==='press'?['101.3','≥106.3 kPa']:mode==='velocity'?['0','≥10 cm/s']:mode==='temp'?['25 °C','215 °C']:mode==='flow'?['0','≥2 mol/s']:['0%','100%']
+  const limits=mode==='curl'?['−15','+15 s⁻¹']:mode==='press'?['101.3','≥106.3 kPa']:(mode==='velocity'||mode==='stream')?['0','≥10 cm/s']:mode==='temp'?['25 °C','215 °C']:mode==='flow'?['0','≥2 mol/s']:['0%','100%']
   $('legend').innerHTML=mode==='mix'?[0,1,2].map(key).join(''):'<span>'+limits[0]+'</span><div class="gradient"></div><span>'+limits[1]+'</span>'
   dirty=true
 }
-$('mode').onchange=legend
+$('mode').onchange=()=>{
+  legend()
+  if(mode==='stream'){
+    selectObject(selected>0&&selected<11?selected:6,true)
+    scene.go('bubble',selected);highlight('angles',-1)
+    phase='both';highlight('phase',0)
+  }
+}
 function stream(j,up,t,lane=0){return new Float64Array(sim.memory.buffer,sim.profile(j,up,t,lane),5)}
 function label(id,value){
   const el=$(id)
@@ -196,6 +217,7 @@ function dataUI(){
   label('clock',num(d[0],speed<=.05?2:1))
   const watching=selected>=1&&selected<=10&&flowOn
   $('flowBadge').hidden=!(watching&&speed<=.05)
+  $('inspect').classList.toggle('below',!$('flowBadge').hidden)
   if(watching&&speed<=.05){
     const f=local.data,j=selected*128
     const wet=f[j+112]>.0001
@@ -203,7 +225,10 @@ function dataUI(){
     label('flowBadge','第'+selected+'段  ·  '+text+(wet&&d[0]>=35?'  ·  '+num(f[j+112]*1000,1)+' mm フロス':'')+(playing&&fps?'  ·  '+fps+' fps':''))
   }
   const status=!timed?'空の塔':d[3]>1e-5?'還流中':d[4]>1e-5?'凝縮中':d[301]>1e-5?'蒸気上昇':d[5]>1e-5?'昇温中':values[0]?'原料供給':'供給停止'
-  label('status',playing?status:timed?'一時停止':'開始待ち')
+  const behind=playing&&speed>=1&&actual>0&&actual<speed*.9
+  $('actualRate').hidden=!behind
+  if(behind)label('actualRate','実効 '+actual.toFixed(1)+'×')
+  label('status',playing&&limited?'速度調整中':playing?status:timed?'一時停止':'開始待ち')
   if(matchMedia('(max-width:940px)').matches&&!$('observations').classList.contains('shown'))return
   if(watching&&hydPanel)hydInfo()
   const current=typeof selected==='number'&&selected>=0
@@ -232,14 +257,15 @@ function dataUI(){
   $('note').innerHTML='<b>'+status+'</b> 実加熱 '+num(d[5],1)+' kW ・ 還流 '+num(d[3],2)+' mol/s'
 }
 function run(flag){
-  playing=flag;panel();fpsStart=fps=0
+  queue?.discard()
+  playing=flag;panel();actual=fpsStart=fps=0
   document.body.classList.toggle('running',flag)
   $('play').innerHTML='<i data-icon>'+icon(flag?'pause':'play')+'</i><strong>'+(flag?'一時停止':tick?'再開':'開始')+'</strong>'
   if(!flag&&tick===0){local.blend(1);d.set(now);before.set(now);acc=0}
   dirty=true
 }
 function reset(){
-  tick=acc=0;sim.reset();sim.flow_mode(+flowOn);updateInputs();now.set(new Float64Array(sim.memory.buffer,sim.snapshot(),320))
+  limited=false;tick=acc=0;sim.reset();sim.flow_mode(+flowOn);sim.cfd_mode(+cfdOn);grid.prepare();grid.blend(1);updateInputs();now.set(new Float64Array(sim.memory.buffer,sim.snapshot(),320))
   local.reset();trend.clear();trend.record(now);run(false)
 }
 $('reset').onclick=reset;$('play').onclick=()=>run(!playing)
@@ -247,24 +273,41 @@ $('helpBtn').onclick=()=>$('help').showModal()
 document.querySelectorAll('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close())
 document.addEventListener('visibilitychange',()=>{last=0})
 addEventListener('resize',()=>{dirty=true})
-let last=0,frames=0,stats=[],fpsStart=0,fpsCount=0,fps=0
+let simMark=0,actual=0,stepCost=4,limited=false,last=0,frames=0,stats=[],fpsStart=0,fpsCount=0,fps=0
 function frame(ms){
   const force=playing||dirty
   const elapsed=last?Math.max(0,(ms-last)/1000):0;last=ms
   if(playing&&!document.hidden){
-    if(!fpsStart||elapsed>1){fpsStart=ms;fpsCount=frames}
+    if(!fpsStart||elapsed>1){fpsStart=ms;fpsCount=frames;simMark=d[0]}
     if(ms-fpsStart>=1000){
+      actual=(d[0]-simMark)*1000/(ms-fpsStart);simMark=d[0]
       fps=Math.round((frames-fpsCount)*1000/(ms-fpsStart));fpsStart=ms;fpsCount=frames
     }
-    acc+=Math.min(1,elapsed)*speed
-    while(acc>=.05){
-      if(flowOn&&acc<.1)local.prepare()
-      before.set(now);sim.step(.05);tick++;acc-=.05
+    // Recycle complete Wasm snapshots. The camera never changes the solver.
+    const chunk=speed>=20?5:speed>=10?5:speed>=3&&matchMedia('(max-width:940px)').matches?2:1
+    if(cfdOn&&speed>=1)queue.prime(chunk)
+    const threaded=queue.active,steps=threaded?chunk:1,period=.05*steps
+    const budget=threaded?3:cfdOn?Math.max(1,Math.min(10,Math.floor(18/Math.max(.5,stepCost)))):60
+    const delta=Math.min(1,elapsed)*speed
+    const maxLag=period*budget+.049999
+    limited=acc+delta>maxLag
+    acc=Math.min(maxLag,acc+delta)
+    const workStart=performance.now(),stepStart=tick
+    let todo=Math.min(budget,Math.floor(acc/period),threaded?queue.ready:Infinity)
+    while(todo--){
+      if(flowOn&&!todo){local.prepare();if(cfdOn)grid.prepare()}
+      before.set(now)
+      if(threaded)queue.consume()
+      else sim.step(.05)
+      tick+=steps;acc-=period
       now.set(new Float64Array(sim.memory.buffer,sim.snapshot(),320))
-      if(tick%10===0)trend.record(now)
+      if(tick%10<steps)trend.record(now)
     }
-    if(flowOn)local.blend(acc/.05)
-    for(let k=0;k<320;k++)d[k]=before[k]+(now[k]-before[k])*acc/.05
+    if(!threaded&&tick>stepStart)stepCost=.8*stepCost+.2*Math.min(30,(performance.now()-workStart)/(tick-stepStart))
+    const fraction=Math.min(1,acc/period)
+    if(flowOn)local.blend(fraction)
+    if(cfdOn)grid.blend(fraction)
+    for(let k=0;k<320;k++)d[k]=before[k]+(now[k]-before[k])*fraction
     // Avoid mixing an undefined composition with the first valid composition.
     for(let j=0;j<12;j++){
       const p=32+j*24
@@ -276,9 +319,10 @@ function frame(ms){
     }
   }
   if(dirty||ms-lastPaint>160&&playing){
-    lastPaint=ms;dirty=false;dataUI();trend.update()
+    lastPaint=ms;dirty=false;if(!$('fieldDialog').open){dataUI();trend.update()}
   }
-  stats=scene.draw({force,elapsed,local:flowOn?local:null,d,selected,mode,phase,tint,stream})
+  if($('fieldDialog').open)inspector.paint(ms,force)
+  else stats=scene.draw({force,elapsed,grid:cfdOn?grid:null,local:flowOn?local:null,d,selected,mode,phase,tint,stream})
   frames++;requestAnimationFrame(frame)
 }
 function failure(error){
@@ -290,10 +334,10 @@ window.addEventListener('error',e=>{if(e.error)failure(e.error)})
 async function start(){
   legend()
   sim=(await WebAssembly.instantiate(modelBytes,{env:Math})).instance.exports
-  local=flowReader(sim)
+  queue=stepQueue(sim);local=flowReader(sim);grid=fieldReader(sim);inspector=flowInstrument(grid)
   const graphics=(await WebAssembly.instantiate(renderBytes,{env:Math})).instance.exports
   scene=createColumn($('viewport'),selectObject,graphics)
   selectObject(6,true);scene.go('all',6,true);highlight('angles',0)
-  reset();$('play').disabled=false;requestAnimationFrame(frame)
+  reset();$('inspect').disabled=$('play').disabled=false;requestAnimationFrame(frame)
 }
 start().catch(failure)

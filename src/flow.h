@@ -49,6 +49,12 @@ static const double tens0[NC]={.0728,.022,.0462};
 static const double beta[NC]={.00050,.00115,.00078};
 static const double viscT[NC]={1680,1590,3800};
 static const double tensT[NC]={.00016,.000092,.000095};
+static int enabled;
+static double logVisc[209][NC];
+static void tabulate(void){
+    for(int k=0;k<209;k++)EACH(c)
+        logVisc[k][c]=log(visc0[c])+viscT[c]*(1./(293+k)-1/293.15);
+}
 static void properties(Channel *f,int k,const Parcel *fallback){
     Parcel *p=f->c+k;
     const Parcel *l=sum(p->n)>1e-12?p:fallback;
@@ -60,7 +66,12 @@ static void properties(Channel *f,int k,const Parcel *fallback){
     double t=clamp(temp(l),293.15,500),v=0,z=0,s=0;
     EACH(i){
         v+=x[i]*MW[i]*(1+beta[i]*(t-293.15))/dens0[i];
-        z+=x[i]*(log(visc0[i])+viscT[i]*(1/t-1/293.15));
+        if(enabled){
+            // Interpolate in reciprocal kelvin (linear for this correlation).
+            int j=(int)t-293;
+            double b=(t-293-j)*(294+j)/t;
+            z+=x[i]*(logVisc[j][i]+b*(logVisc[j+1][i]-logVisc[j][i]));
+        }else z+=x[i]*(log(visc0[i])+viscT[i]*(1/t-1/293.15));
         s+=x[i]*(tens0[i]-tensT[i]*(t-293.15));
     }
     f->vm[k]=v;f->rho[k]=dot(x,MW)/v;
@@ -106,7 +117,9 @@ double *resistances(int j,int i){return hydro.tr[j].kfilm[i];}
 double *details(void){return hydro.detail[0];}
 double *bubbles(int j){return (double*)hydro.tr[j].bead;}
 #include "waves.h"
+#include "cfd.h"
 static void reset_flow(void){
+    fieldReset();
     memset(sea,0,sizeof sea);
     memset(&hydro,0,sizeof hydro);memset(&watch,0,sizeof watch);
     for(int j=0;j<NS;j++){
@@ -135,6 +148,7 @@ static void horizontal(Channel *f, double ds, Parcel *drain){
     double avail=clamp(1-f->drop/(f->rho[NX-1]*GRAV*GAP),.02,1)/(1+8*congestion*congestion);
     // Aerated liquid above the crest can spill earlier.
     head=pos(h[NX-1]-CREST*(1-.30*f->alpha[NX-1]));
+    if(enabled)head*=district[f-hydro.tr].drain;
     flux[NX-1]=mini(.42*sum(f->c[NX-1].n)/ds,1.84*.088*head*ROOT(head*avail)/f->vm[NX-1]);
     next[NX-1]=h[NX-1]>0?flux[NX-1]*f->vm[NX-1]/(WIDTH*h[NX-1]):0;
     Parcel delta[NX]={0};
@@ -158,7 +172,7 @@ static void horizontal(Channel *f, double ds, Parcel *drain){
         double ca=dot(a->n,CP),cb=dot(b->n,CP);
         double q=mini(5.*ds,.45*ca*cb/(ca+cb))*(temp(a)-temp(b));
         a->h-=q;b->h+=q;
-        double e=mini(na,nb)*.6*ds;
+        double e=mini(na,nb)*.6*ds*(enabled?district[f-hydro.tr].mixing[i]:1);
         Parcel diff={0};
         mix(&diff,a,e/na);mix(&diff,b,-e/nb);
         mix(a,&diff,-1);mix(b,&diff,1);
@@ -253,15 +267,21 @@ static void disperse(Channel *f,int k,double ds,double diameter,int sub){
         double old=p->y, drag=.75*(.84+.06*ROOT(f->mu[k]))/(.5*p->d);
         // Sample faster and slower plumes, symmetric about mean drift.
         double drift=f->drift[k]*(.25+1.5*((mixId((unsigned)p->id)>>8)&255)/255.);
+        double vx=u,vy=0;
+        if(enabled&&sub>=0)localBead(f,k,p,ds,h,&vx,&vy);
+        drift=pos(drift+vy);
         double rv=pos(p->v-drift);
         p->v=drift+(rv+ds*GRAV/.5)/(1+ds*drag*rv);
-        p->x=clamp(p->x+ds*u,0,NX*DX);
+        p->x=clamp(p->x+ds*vx,0,NX*DX);
         p->y+=p->v*ds;p->life+=ds;
         double pr=f->p*1000+f->rho[k]*(1-f->alpha[k])*GRAV*pos(h-p->y);
         p->d*=1+f->rho[k]*(1-f->alpha[k])*GRAV*(mini(p->y,h)-mini(old,h))/(3*pr);
         if(p->y+.5*p->d>=h){
             p->kind=2;p->life=0;p->y=h;f->burst++;
-            if(sub>=0&&h>.0001)disturb(sub,p);
+            if(sub>=0&&h>.0001){
+                disturb(sub,p);
+                if(enabled)district[f-hydro.tr].impact++;
+            }
         }
     }
     f->decimated+=births;
@@ -279,6 +299,26 @@ static void disperse(Channel *f,int k,double ds,double diameter,int sub){
     }
 }
 
+// Binary breakup in a sheared plume. Daughter volumes sum to the parent.
+static void breakUp(Channel *f,int k){
+    District *s=&district[f-hydro.tr];
+    for(int i=0;i<MAXB;i++){
+        Bead *p=&f->bead[k][i];
+        if(p->kind!=1||p->d<1.23*f->diam[k])continue;
+        Node *c=&s->plane[spot(p->x,p->z)];
+        double slip=.23*__builtin_fabs(p->v-f->drift[k])+__builtin_fabs(c->curl)*p->d+s->metrics[4];
+        double we=f->rho[k]*p->d*slip*slip/f->sigma[k];
+        if(we<4)continue;
+        for(int m=0;m<MAXB;m++){
+            Bead *b=&f->bead[k][m];
+            if(b->kind)continue;
+            p->d*=.7937005259841;
+            *b=*p;b->id=++f->serial;
+            p->z-=.54*p->d;b->z+=.54*b->d;
+            s->split++;break;
+        }
+    }
+}
 // Use moments from all live bubble samples (including merged beads).
 // The filtered Sauter diameter controls the next contact calculation.
 static void moment(Channel *f,int k,double dt){

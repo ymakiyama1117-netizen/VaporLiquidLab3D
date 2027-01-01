@@ -124,7 +124,7 @@ async function check(engine,name,width,height,deviceScaleFactor){
       const next=performance.now()
       samples.push(next-p);p=next
     }
-    return {seconds:(p-start)/1000,frames:samples.length,fps:samples.length*1000/(p-start),speed:(now[0]-t)*1000/(p-start),ratio:document.querySelector('#viewport canvas').width/document.querySelector('#viewport').clientWidth,heapStart:initial,heapEnd:mem(),draw:stats,resources:performance.getEntriesByType('resource').map(a=>[a.name.split('/').pop(),a.transferSize,a.decodedBodySize])}
+    return {worker:typeof queue!=='undefined'&&queue.active,seconds:(p-start)/1000,frames:samples.length,fps:samples.length*1000/(p-start),speed:(now[0]-t)*1000/(p-start),ratio:document.querySelector('#viewport canvas').width/document.querySelector('#viewport').clientWidth,heapStart:initial,heapEnd:mem(),draw:stats,resources:performance.getEntriesByType('resource').map(a=>[a.name.split('/').pop(),a.transferSize,a.decodedBodySize])}
   })
   console.log(name,perf);memSample()
   await tap('#play')

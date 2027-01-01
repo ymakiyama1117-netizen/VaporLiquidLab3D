@@ -55,3 +55,20 @@ validate();s.snapshot();assert.deepEqual(before,state)
 console.log('maximum surface coordinate error',err,'graphics memory',r.memory.buffer.byteLength)
 assert.ok(err<1e-6)
 console.log('RENDER PASS')
+
+// CFD perturbation and scalar mapping at the same surface vertex.
+const map=new Float32Array(r.memory.buffer,r.meshPtr(),36*32*12*2)
+for(let i=0;i<map.length;i+=12){
+  map[i]=.05;map[i+5]=345;map[i+9]=i<36*32*12?.001:.003;map[i+4]=.45
+}
+r.begin();field.fill(0)
+for(let i=0;i<6;i++)input.set([.15,.25,.3,.48,.4],5*i)
+r.sheet(0,0,1.201,-1,1,2,.5,101.3)
+const vv=vertices()
+for(let off=0;off<vv.length;off+=12){
+  assert.ok(Math.abs(vv[off+1]-vv[off+10]*(.15+9.4*.002))<1e-6)
+  assert.ok(Math.abs(vv[off+6]-.575)<1e-6)
+  assert.ok(Math.abs(vv[off+11]-.45)<1e-6)
+}
+s.snapshot();assert.deepEqual(before,state)
+console.log('FIELD RENDER PASS')

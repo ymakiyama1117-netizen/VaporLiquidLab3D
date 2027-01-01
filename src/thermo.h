@@ -5,6 +5,7 @@ static const double CP[NC]={75.3,112.4,176.62};
 static const double HV[NC]={40650,38560,60400};
 static const double P=101.3;
 #include "binary.h"
+#include "thermal.h"
 static double water(double t){
     double a=1-t/647.096, b=a*a*a, c=__builtin_sqrt(a);
     return 22064*exp((647.096/t)*(-7.85951783*a+1.84408259*a*c+
@@ -20,10 +21,10 @@ static double diol(double t){
 static double (*const sat[NC])(double)={water,ethanol,diol};
 static double pp(const double *x,double *partial,double t,int ideal){
     double tau[NC][NC],g[NC][NC],d[NC]={0},v[NC]={0};
-    if(!ideal){
+    if(ideal!=1){
         EACH(j){
             EACH(i){
-                tau[i][j]=B[i][j]/t;
+                tau[i][j]=ideal==2?BT[i][j]/t+AT[i][j]*(1-370/t):B[i][j]/t;
                 g[i][j]=i==j?1:exp(-.30*tau[i][j]);
                 d[j]+=x[i]*g[i][j];
                 v[j]+=x[i]*g[i][j]*tau[i][j];
@@ -34,7 +35,7 @@ static double pp(const double *x,double *partial,double t,int ideal){
     double sum=0;
     EACH(i){
         double l=0;
-        if(!ideal){
+        if(ideal!=1){
             l=v[i];
             EACH(j) l+=x[j]*g[i][j]/d[j]*(tau[i][j]-v[j]);
         }

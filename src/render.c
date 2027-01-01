@@ -114,6 +114,42 @@ EXPORT(deck) void deck(int near){
 static float bound(float x,float a,float b){return x<a?a:x>b?b:x;}
 static float mix(float a,float b,float t){return a+(b-a)*t;}
 static float column(float x){return bound(x*(6.f/2.04f)+2.5f,0,4.999999f);}
+// Double-buffered field samples mapped to the projected tray.
+typedef struct { float u,v,w,p,gas,t,x[3],eta,curl,area; } Voxel;
+static Voxel mesh[2][36][32];
+static float blend;
+static int useGrid;
+EXPORT(meshPtr) Voxel *meshPtr(void){return &mesh[0][0][0];}
+static int nearX(float x){return (int)bound(x*(36.f/2.04f)+18,0,35);}
+static int nearZ(float z){return (int)bound(z*(32.f/1.68f)+16,0,31);}
+static float relief(int i,int j){
+    return mix(mesh[0][i][j].eta,mesh[1][i][j].eta,blend);
+}
+static float levelChange(float x,float z){
+    float q=bound(x*(36.f/2.04f)+17.5f,0,34.99999f);
+    float w=bound(z*(32.f/1.68f)+15.5f,0,30.99999f);
+    int i=(int)q,j=(int)w;
+    return 9.4f*mix(mix(relief(i,j),relief(i,j+1),w-j),
+                    mix(relief(i+1,j),relief(i+1,j+1),w-j),q-i);
+}
+static void shade(Vertex *v,Voxel *o,Voxel *n,int mode,float base){
+    if(!n->t)return;
+    float a=o->t?blend:1;
+    v->foam=mix(o->gas,n->gas,a);
+    if(mode<=1)return;
+    const float color[4][3]={{.09f,.23f,.51f},{.15f,.86f,.8f},{1,.86f,.34f},{1,.33f,.24f}};
+    float u=mix(o->u,n->u,a),w=mix(o->v,n->v,a),x;
+    if(mode==2)x=__builtin_sqrtf(u*u+w*w)/.1f;
+    else if(mode==3)x=(mix(o->t,n->t,a)-298.15f)/190;
+    else if(mode==4)x=(base+.001f*mix(o->p,n->p,a)-101.3f)/5;
+    else if(mode==8)x=v->foam;
+    else if(mode==9)x=.5f+mix(o->curl,n->curl,a)/30;
+    else x=mix(o->x[mode-5],n->x[mode-5],a);
+    x=bound(x*3,0,2.99999f);int i=x;
+    v->r=mix(color[i][0],color[i+1][0],x-i);
+    v->g=mix(color[i][1],color[i+1][1],x-i);
+    v->b=mix(color[i][2],color[i+1][2],x-i);
+}
 static float height(float x,float z){
     float t=column(x);int k=(int)t;
     float h=mix(channels[k][0],channels[k+1][0],t-k);
@@ -122,11 +158,12 @@ static float height(float x,float z){
     int i=(int)q,j=(int)w;
     float a=mix(wave[i][j],wave[i][j+1],w-j);
     float b=mix(wave[i+1][j],wave[i+1][j+1],w-j);
-    return h+bound(30*mix(a,b,q-i),-.45f*h,.45f*h);
+    return h+bound(30*mix(a,b,q-i)+(useGrid?levelChange(x,z):0),-.45f*h,.45f*h);
 }
 // Emit one section of the single fluid draw. Zero direction selects a
 // constant-height reservoir or a well-mixed tray instead of the wave field.
-EXPORT(sheet) void sheet(float X,float Y,float r,int dir,int detail){
+EXPORT(sheet) void sheet(float X,float Y,float r,int dir,int detail,int map,float fraction,float pressure){
+    useGrid=dir&&map;blend=fraction;
     int nx=detail?48:20,nz=detail?36:12;
     if(!dir){nx=36;nz=1;}
     int stride=nz+3;
@@ -146,6 +183,10 @@ EXPORT(sheet) void sheet(float X,float Y,float r,int dir,int detail){
             Vertex *v=vertices+a;
             v->r=mix(l[1],b[1],t);v->g=mix(l[2],b[2],t);v->b=mix(l[3],b[3],t);
             v->depth=h;v->top=top;v->foam=mix(l[4],b[4],t);
+            if(useGrid){
+                int ix=nearX(x),iz=nearZ(z);
+                shade(v,&mesh[0][ix][iz],&mesh[1][ix][iz],map,pressure);
+            }
             if(i<nx&&j<=nz)quad(a,a+1,a+stride+1,a+stride);
         }
     }

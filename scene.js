@@ -27,7 +27,7 @@ function createColumn(host,selectObject,wasm){
   host.prepend(canvas)
   const eye=V(0,0,22),targetPoint=V(),cV=V()
   const camera={eye,basis:new Float32Array(9),zoom:new Float32Array(2)}
-  const pixelLimit=matchMedia('(max-width:940px)').matches?1:1.4
+  const pixelLimit=matchMedia('(max-width:940px)').matches?.92:1.4
   let redraw=true,W,H,goal,view='all',focus=6
   const projection=1/Math.tan(31*pi/360)
   let right,up,back,range

@@ -1,8 +1,8 @@
 // Non-isothermal stage inventories plus finite transit times. SI, mol, K.
 extern double exp(double) __attribute__((import_name("exp"))); extern double log(double) __attribute__((import_name("log")));
 typedef unsigned long Size;
-void *memset(void *dst,int v,Size n){unsigned char *p=dst;while(n--)*p++=v;return dst;}
-void *memcpy(void *dst,const void *src,Size n){unsigned char *p=dst;const unsigned char *s=src;while(n--)*p++=*s++;return dst;}
+void *memset(void *dst,int v,Size n){return __builtin_memset(dst,v,n);}
+void *memcpy(void *dst,const void *src,Size n){return __builtin_memcpy(dst,src,n);}
 static double clamp(double x,double lo,double hi){return x<lo?lo:x>hi?hi:x;}
 #include "thermo.h"
 #define NS 12
@@ -52,7 +52,7 @@ void configure(double flow,double w,double e,double d,double kW,double R,int ide
     double n=sum(z);
     EACH(i)lab.z[i]=n>0?z[i]/n:1./NC;
     lab.rate=clamp(flow,0,2);lab.power=1000*clamp(kW,0,65);
-    lab.ratio=clamp(R,0,6);lab.ideal=ideal!=0;
+    lab.ratio=clamp(R,0,6);lab.ideal=ideal==2?2:ideal!=0;
 }
 #include "flow.h"
 #include "metal.h"

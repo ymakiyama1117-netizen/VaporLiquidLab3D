@@ -76,7 +76,8 @@ precision highp int;
       float band=line(r.y,.47,.32)+.8*line(r.y,-.5,.12);
       if(pass==2){
         float a=(.038+.53*fres+.19*key+.52*pin+.13*band)*kind;
-        vec3 tint=C+vec3(.32,.28,.25)*(.73*key+pin+fres);
+        float through=max(0.,refract(-v,n,.662).y);
+        vec3 tint=C+vec3(.06,.15,.18)*through+vec3(.32,.28,.25)*(.73*key+pin+fres);
         result=vec4(tint,clamp(a*(facing<0.?.19:1.),0.,.9));
       }else if(kind==1.)result=vec4(C,1.);
       else{
@@ -107,10 +108,12 @@ precision highp int;
       float fres=pow(max(0.,1.-abs(dot(n,v))),3.);
       float key=pow(max(0.,dot(r,normalize(vec3(-.3,.56,-.84)))),22.);
       float pin=pow(max(0.,dot(r,normalize(vec3(.38,.28,-.84)))),65.);
+      vec3 transmitted=refract(-v,faceforward(n,-v,n),.75188);
+      float caustic=pow(max(0.,dot(transmitted,normalize(vec3(.24,-.62,-.94)))),18.);
       float crest=smoothstep(.016,.285,slope);
       vec3 c=C*(.62+.35*F.y)+vec3(.03,.075,.11)*F.y;
       c*=1.-.34*F.y*smoothstep(.025,.32,-slope);
-      c+=vec3(.48,.81,1.)*(.26*fres+.45*key+.62*pin+.075*F.z+.53*crest*F.y);
+      c+=vec3(.48,.81,1.)*(.26*fres+.45*key+.62*pin+.075*F.z+.53*crest*F.y+.14*caustic*F.y);
       float lip=smoothstep(.91,.997,F.y)*(1.-step(.999,F.y));
       c+=vec3(.35,.74,.89)*lip*.44;
       result=vec4(c,(.75+.10*F.y-.21*F.z)*smoothstep(0.,.023,F.x));
@@ -129,6 +132,7 @@ precision highp int;
     in vec2 style;
     void main(){
       vec2 xy=gl_PointCoord-.5;
+      xy.y*=max(1.,style.y);
       float d=length(xy)*2.;
       if(d>=1.)discard;
       vec3 c=C;float a=style.x;
