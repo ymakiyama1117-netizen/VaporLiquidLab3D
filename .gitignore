@@ -1,0 +1,6 @@
+node_modules/
+.zig-cache/
+__pycache__/
+*.log
+*.json
+.env*

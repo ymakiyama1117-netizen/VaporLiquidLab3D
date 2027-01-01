@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#09121e">
+<title>Vapor Lab｜三成分の非定常蒸留</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<header>
+ <div class="brand"><svg viewBox="0 0 36 40" width="34" height="38" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M18 2 33 10.7V29L18 38 3 29V10.7Z"/><path d="m4 11 14 8.5L32 11M4 19l14 8.5L32 19M18 19.5V37"/><circle fill="currentColor" stroke="none" cx="18" cy="10" r="3"/></svg>Vapor Lab</div>
+ <span class="subtitle">三成分蒸留シミュレーター</span>
+ <nav><button id="trendBtn"><i data-icon="chart"></i>グラフ</button><button id="helpBtn" aria-label="使い方と物性"><i data-icon="info"></i><span>使い方と物性</span></button></nav>
+</header>
+<main>
+ <aside id="conditions">
+  <div class="cap"><i data-icon="sliders"></i>操作条件<button class="minor" id="defaults">標準値</button></div>
+  <div class="section" id="mainControls"></div>
+  <div class="section">
+   <div class="row"><b>原料の組成</b><small>mol% ・ 合計 100</small></div>
+   <div id="feedBar"></div>
+   <div id="mixture"></div>
+   <small>ひとつ動かすと残りを比例配分します。</small>
+  </div>
+  <div class="section">
+   <div class="row"><b>気液平衡モデル</b><small>101.3 kPa</small></div>
+   <div class="tabs" id="thermo"><button class="on">NRTL</button><button>理想溶液</button></div>
+   <small id="source">二成分の実測値から係数を回帰</small>
+  </div>
+ </aside>
+ <section id="stage">
+  <div class="filters">
+   <select id="mode" aria-label="可視化する物理量">
+    <option value="mix">組成の疑似色</option><option value="0">水の濃度</option><option value="1">エタノールの濃度</option><option value="2">1,3-PDO の濃度</option><option value="temp">温度</option><option value="flow">流出量</option>
+   </select>
+   <div id="phase" class="tabs"><button class="on">気液</button><button>液相</button><button>気相</button></div>
+  </div>
+  <div id="viewport"></div>
+  <div id="legend"></div>
+  <div class="camera">
+   <div class="tabs" id="angles"><button class="on">全体</button><button>側面</button><button>拡大</button><button>内部</button></div>
+   <button id="fullscreen" title="装置を大きく表示" aria-label="装置の表示幅を切り替え"><i data-icon="expand"></i></button>
+  </div>
+  <div id="failure" hidden></div>
+ </section>
+ <aside id="observations">
+  <div class="cap"><i data-icon="focus"></i>観察データ<span class="pill" id="wet">空</span></div>
+  <div class="section">
+   <div class="picker"><button id="prev" aria-label="前の段">‹</button><select id="tray" aria-label="段または流路を選択"></select><button id="next" aria-label="次の段">›</button></div>
+   <div id="stats"></div>
+   <div id="composition"></div>
+  </div>
+  <div class="section">
+   <div class="row"><b>製品の組成</b><small>mol%</small></div>
+   <div id="products"></div>
+  </div>
+  <div id="note"></div>
+ </aside>
+</main>
+<div id="mobileTabs"><button data-sheet="conditions"><i data-icon="sliders"></i>条件</button><button class="on" data-sheet="">装置</button><button data-sheet="observations"><i data-icon="focus"></i>観察</button></div>
+<footer>
+ <div id="transport">
+  <button id="play" disabled><i data-icon="play"></i><strong>開始</strong></button>
+  <button id="reset" aria-label="空の装置に初期化" title="空の装置に初期化"><i data-icon="reset"></i></button>
+  <div id="time"><span>経過時間</span><b id="clock">0.0</b> s</div>
+  <div class="tabs" id="speeds"><button>0.5×</button><button>1×</button><button class="on">3×</button><button>10×</button><button>20×</button></div>
+  <select id="rate" aria-label="時間倍率"><option>0.5×</option><option>1×</option><option selected>3×</option><option>10×</option><option>20×</option></select>
+  <div id="status">準備中</div>
+ </div>
+ <div class="warning">教育用の架空モデルです。実設備の設計・運転・安全判断には使用できません。</div>
+</footer>
+<dialog id="trends">
+ <div class="cap"><i data-icon="chart"></i>時系列データ<button class="close" aria-label="閉じる">×</button></div>
+ <div class="body">
+  <div class="tabs" id="chartTabs"><button class="on">塔頂・塔底</button><button>段温度</button><button>物質収支</button></div>
+  <div id="plots"></div>
+  <div id="scrollTime"><input type="range" min="0" value="0" max="0" aria-label="記録時点"><span id="sampleTime"></span></div>
+  <small id="chartInfo"></small>
+ </div>
+</dialog>
+<dialog id="help">
+ <div class="cap"><i data-icon="info"></i>使い方と計算の根拠<button class="close" aria-label="閉じる">×</button></div>
+ <div class="body prose">
+ <h3>空の塔から始める</h3>
+ <p>「開始」を押すと、25 °C の混合原料が第6段へ入ります。標準条件では約16秒で塔底が沸騰し、約25秒で還流が始まります。さらに時間を進め、留出液にエタノールが濃縮する様子を観察しましょう。</p>
+ <p>1本指か左ドラッグで回転、ピンチかホイールで拡大、2本指か右ドラッグで移動。段やラベルを押して選び、「拡大」「内部」で近づきます。「全体」で視点を戻せます。円形の矢印ボタンで、設定を維持したまま空塔に戻ります。</p>
+ <p>操作できる範囲は原料 0～2 mol/s、各成分 0～100 mol%、加熱 0～65 kW、還流比 0～6 です。物性モデルは途中で切り替えられます。同じ初期条件で比較するには空塔に戻してください。</p>
+ <h3>色と数値の読み方</h3>
+ <p>水は青、エタノールは赤、1,3-プロパンジオール（1,3-PDO）は黄です。ほぼ均等な混合液は暗く、偏るほど明るくなります。色は識別用で、実際の色ではありません。光沢や厚みでも変わるので、正確な割合は棒グラフで確認してください。「—」は相や流れが存在しない場合にも表示します。</p>
+ <p>液面は保有量、泡の数は蒸気流量、管内の光点は移動方向と流量を示します。気液の表示切替は計算に影響しません。温度と流出量は各相の値です。段の気相欄は上方へ出る蒸気を示します。配管内は計算した輸送遅れに従いますが、個々の泡・液滴の運動、寸法、配管出口の描写は模式図です。</p>
+ <h3>物性と検証</h3>
+ <p>101.3 kPa、理想気体、液相は NRTL または理想溶液。NRTL は τᵢⱼ = Bᵢⱼ / T、α = 0.30（仮定）。B は二成分51点からの回帰値です。行 i から列 j の順で、単位は K です。</p>
+ <table><thead><tr><th>i ＼ j</th><th>水</th><th>エタノール</th><th>1,3-PDO</th></tr></thead>
+ <tbody><tr><th>水</th><td>—</td><td>688.41</td><td>584.70</td></tr><tr><th>エタノール</th><td>−63.55</td><td>—</td><td>−93.41</td></tr><tr><th>1,3-PDO</th><td>−323.45</td><td>293.02</td><td>—</td></tr></tbody></table>
+ <p>未使用の三成分39点（353.16～375.81 K）での泡点の平均絶対誤差は NRTL で 1.23 K、理想溶液で 4.99 K。範囲外や動的挙動への精度保証はありません。熱容量・潜熱は文献代表値を一定とし、全凝縮器の出口は 50 °C。還流比は還流量 ÷ 留出量です。加熱は底液量に応じて制限します。</p>
+ <p><a href="https://trc.nist.gov/ThermoML/10.1016/j.jct.2013.08.020.html" target="_blank" rel="noopener">Lai ほかの測定値・NIST ThermoML</a>　<a href="https://github.com/ymakiyama1117-netizen/VaporLiquidLab3D#readme" target="_blank" rel="noopener">計算式・物性出典・検証記録</a></p>
+ <p>本教材は架空の段モデルです。実設備の起動手順、設計、運転、安全判断には使用できません。</p>
+ </div>
+</dialog>
+<script src="vendor/three.js"></script><script src="model.js"></script><script src="scene.js"></script><script src="history.js"></script><script src="app.js"></script>
+</body></html>

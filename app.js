@@ -1,0 +1,194 @@
+'use strict'
+const $=id=>document.getElementById(id)
+const icons={
+ chart:'M3 3v18h18 M7 15l4-5 4 2 6-7',
+ info:'M12 11v6 M12 7v.3 M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+ sliders:'M3 6h5m4 0h9M3 18h9m4 0h5M3 12h12m4 0h2 M8 4h4v4H8z M15 10h4v4h-4z M12 16h4v4h-4z',
+ focus:'M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+ reset:'M4 4v6h6M4 10a8.5 8.5 0 1 1 1 7',
+ play:'M6 4l13 8-13 8z',pause:'M8 5v14m8-14v14',
+ expand:'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5'
+}
+const icon=k=>'<svg viewBox="0 0 24 24" fill="'+(k==='play'?'currentColor':'none')+'" stroke="currentColor" stroke-width="'+(k==='pause'?4:1.8)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[k]+'"/></svg>'
+document.querySelectorAll('i[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon))
+const names=['水','エタノール','1,3-PDO'],colors=['#53acff','#ff6672','#ffcd51']
+const key=i=>'<span class="key" style="--color:'+colors[i]+'">'+names[i]+'</span>'
+const pct=x=>(100*x).toFixed(1),num=(x,p=2)=>x.toFixed(p)
+const bar=x=>'<div class="bar">'+(x?colors.map((c,i)=>'<div style="width:'+Math.max(0,x[i]*100)+'%;background:'+c+'"></div>').join(''):'')+'</div>'
+const stages=[[0,'全凝縮器'],...Array.from({length:10},(_,k)=>[k+1,'第 '+(k+1)+' 段'+(k===5?' ・ 原料':'')]),[11,'リボイラー'],[-1,'原料管'],['R','還流管'],['D','留出液'],['B','塔底液']]
+$('tray').innerHTML=stages.map(([id,name])=>'<option value="'+id+'">'+name+'</option>').join('')
+let sim,scene,playing=false,selected=6,mode='mix',phase='both',speed=3,ideal=0
+let before=new Float64Array(320),d=before.slice(),now=before.slice(),tick=0,acc=0
+let values=[1,45,1.25],z=[40,35,25],lastPaint=0,dirty=true
+const settings=[['原料流量',2,.05,2,'mol/s'],['加熱量',65,1,0,'kW'],['還流比',6,.05,2,'']]
+const range=(id,max,step,c,title)=>'<input aria-label="'+title+'" id="'+id+'" min="0" max="'+max+'" step="'+step+'" type="range" style="--color:'+c+'">'
+$('mainControls').innerHTML=settings.map(([name,max,step,p,unit],i)=>'<label title="0 ～ '+max+' '+unit+'"><div class="row">'+name+'<output id="read'+i+'"></output></div>'+range('v'+i,max,step,['var(--accent)','#ff9a69','#77baff'][i],name+' 0～'+max+' '+unit)+'</label>').join('')
+$('mixture').innerHTML=names.map((name,i)=>'<label>'+key(i)+range('x'+i,100,1,colors[i],name+' mol%')+'<output id="share'+i+'"></output></label>').join('')
+function updateInputs(){
+  for(let i=0;i<3;i++){
+    for(const [k,val] of [['v',values[i]],['x',z[i]]]){
+      const el=$(k+i);el.value=val;el.style.setProperty('--fraction',val/el.max*100+'%')
+    }
+    $('read'+i).innerHTML=num(values[i],settings[i][3])+'<small>'+settings[i][4]+'</small>'
+    $('share'+i).textContent=z[i]+'%'
+  }
+  $('feedBar').innerHTML=bar(z.map(x=>x/100))
+  $('source').textContent=ideal?'理想溶液の比較用仮定 ・ 活量係数 1':'二成分の実測値から係数を回帰'
+  highlight('thermo',ideal)
+  sim?.configure(values[0],...z,values[1],values[2],ideal)
+  dirty=true
+}
+for(let i=0;i<3;i++){
+  $('v'+i).oninput=e=>{values[i]=+e.target.value;updateInputs()}
+  $('x'+i).oninput=e=>{
+    const j=(i+1)%3,k=(i+2)%3,left=100-(+e.target.value),sum=z[j]+z[k]
+    z[i]=+e.target.value;z[j]=Math.round(left*(sum?z[j]/sum:.5));z[k]=left-z[j]
+    updateInputs()
+  }
+  for(const id of ['v','x']) $(id+i).onchange=()=>trend.mark(now[0])
+}
+function highlight(id,k){[...$(id).children].forEach((b,i)=>{b.classList.toggle('on',k===i);b.setAttribute('aria-pressed',k===i)})}
+function tabs(id,f){[...$(id).children].forEach((b,i)=>b.onclick=()=>{highlight(id,i);f(i);dirty=true})}
+tabs('thermo',i=>{ideal=i;updateInputs();trend.mark(now[0])})
+function rate(i){speed=[.5,1,3,10,20][i];$('rate').selectedIndex=i;highlight('speeds',i)}
+tabs('speeds',rate);$('rate').onchange=()=>rate($('rate').selectedIndex)
+tabs('phase',i=>phase=['both','liquid','gas'][i])
+tabs('angles',i=>{
+  const j=typeof selected==='number'&&selected>=0?selected:({'R':1,'D':0,'B':11,'-1':6})[selected]
+  scene?.go(['all','side','close','inside'][i],j)
+})
+$('viewport').addEventListener('pointerdown',e=>{if(e.target.tagName==='CANVAS')highlight('angles',-1)})
+$('viewport').addEventListener('wheel',()=>highlight('angles',-1))
+$('defaults').onclick=()=>{z=[40,35,25];values=[1,45,1.25];ideal=0;updateInputs();trend.mark(now[0])}
+$('fullscreen').onclick=()=>document.body.classList.toggle('wide')
+function sheet(id){
+  for(const name of ['conditions','observations'])$(name).classList.toggle('shown',name===id)
+  for(const button of $('mobileTabs').children)button.classList.toggle('on',button.dataset.sheet===id)
+  if(sim)dataUI()
+}
+for(const b of $('mobileTabs').children)b.onclick=()=>sheet(b.dataset.sheet)
+function selectObject(id,move){
+  selected=id;$('tray').value=String(id);dirty=true
+  if(sim)dataUI()
+  if(move&&typeof id==='number'&&id>=0){scene?.go('close',id);highlight('angles',2)}
+  if(!move&&matchMedia('(max-width:940px)').matches)sheet('observations')
+  if(!move&&document.body.classList.contains('wide'))document.body.classList.remove('wide')
+}
+$('tray').onchange=()=>selectObject(stages[$('tray').selectedIndex][0],true)
+for(const [id,step] of [['prev',-1],['next',1]])$(id).onclick=()=>selectObject(stages[($('tray').selectedIndex+step+stages.length)%stages.length][0],true)
+$('products').onclick=e=>{const b=e.target.closest('button');if(b)selectObject(b.dataset.id,false)}
+const mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k)
+const ramp=[[.09,.23,.51],[.15,.86,.8],[1,.86,.34],[1,.33,.24]]
+function tint(data,a,t,q){
+  if(mode!=='mix'){
+    const value=mode==='temp'?(t-298.15)/190:mode==='flow'?q/2:data[a+(+mode)]
+    const h=Math.max(0,Math.min(2.99999,value*3)),k=Math.floor(h)
+    return mix(ramp[k],ramp[k+1],h-k)
+  }
+  // Piecewise artist's primaries on the composition simplex. Equal parts go dark.
+  const w=data[a],e=data[a+1],p=data[a+2],low=Math.min(w,e,p)
+  const weights=[w-low,e-low,p-low],sum=w+e+p-3*low
+  if(sum<1e-6)return [.055,.08,.115]
+  const a0=weights.indexOf(0),u=(a0+1)%3,v=(a0+2)%3
+  const pure=[[.1,.53,1],[1,.16,.27],[1,.82,.08]],pair=[[1,.41,.055],[.03,.87,.47],[.69,.26,.99]]
+  const k=weights[u]/sum
+  const hue=mix(pair[a0],pure[k>.5?u:v],Math.abs(2*k-1))
+  return mix([.038,.062,.10],hue,Math.pow(sum,.85))
+}
+function legend(){
+  mode=$('mode').value
+  const limits=mode==='temp'?['25 °C','215 °C']:mode==='flow'?['0','≥2 mol/s']:['0%','100%']
+  $('legend').innerHTML=mode==='mix'?[0,1,2].map(key).join(''):'<span>'+limits[0]+'</span><div class="gradient"></div><span>'+limits[1]+'</span>'
+  dirty=true
+}
+$('mode').onchange=legend
+function stream(j,up,t){return new Float64Array(sim.memory.buffer,sim.profile(j,up,t),5)}
+function dataUI(){
+  const timed=d[0]>0
+  $('clock').textContent=num(d[0],1)
+  const status=!timed?'空の塔':d[3]>1e-5?'還流中':d[4]>1e-5?'凝縮中':d[301]>1e-5?'蒸気上昇':d[5]>1e-5?'昇温中':values[0]?'原料供給':'供給停止'
+  $('status').textContent=playing?status:timed?'一時停止':'開始待ち'
+  if(matchMedia('(max-width:940px)').matches&&!$('observations').classList.contains('shown'))return
+  const current=typeof selected==='number'&&selected>=0
+  const s=32+24*(current?selected:selected==='B'?11:0)
+  const inlet=selected===-1||selected==='R'
+  const path=inlet?stream(selected===-1?-1:0,0,.5):null
+  const flow=current?d[s+3]:inlet?path[0]:d[selected==='D'?1:2]
+  const n=current?d[s]:inlet?(selected===-1?d[25]:d[45]):null
+  const x=(current?n:flow)>1e-7?(path?path.slice(1,4):d.slice(s+6,s+9)):null
+  const y=current&&d[s+5]>1e-7?d.slice(s+9,s+12):null
+  const temp=x?(path?path[4]:d[s+1]):y?d[s+20]:0
+  const stat=(label,value,unit)=>'<div class="stat"><span>'+label+'</span><b>'+value+'<small>'+unit+'</small></b></div>'
+  const metric=(label,q)=>'<div class="metric">'+label+'<b>'+num(q,3)+'</b></div>'
+  $('wet').textContent=current?(x?(selected===0?'凝縮液':y?'気液接触':'液あり'):y?'蒸気通過':'空'):(x?'流れあり':'流れなし')
+  $('stats').innerHTML=stat(x?'液温':y?'気相温度':'温度',temp?num(temp-273.15,1):'—','°C')+
+      stat(current?'保有液量':'流量',current?num(n):num(flow,3),current?'mol':'mol/s')+
+      (current?metric('液流入',d[s+2])+metric('液流出',flow)+metric('蒸気流入',d[s+4])+metric('蒸気流出',d[s+5])+
+      '<small style="grid-column:span 2">流量の単位は mol/s</small>':inlet?'<small style="grid-column:span 2">管中央の流れ ・ 管内 '+num(n,3)+' mol</small>':'')
+  const row=(value,i)=>'<span>'+(value?pct(value[i]):'—')+'</span>'
+  $('composition').innerHTML='<div class="comps"><small>組成 / mol%</small><small>液相</small><small>気相</small>'+
+    names.map((_,i)=>key(i)+row(x,i)+row(y,i)).join('')+'</div><div class="barname">液相'+bar(x)+'</div><div class="barname">気相'+bar(y)+'</div>'
+  $('products').innerHTML=[['D','留出液',1,38],['B','塔底液',2,302]].map(([id,label,k,p])=>{
+    const u=d[k]>1e-6?d.slice(p,p+3):null
+    return '<button class="product" data-id="'+id+'"><span class="row">'+label+'<span>'+num(d[k],3)+' mol/s</span></span>'+bar(u)+'<small class="row">'+names.map((name,i)=>'<span style="color:'+colors[i]+'">'+name+' '+(u?pct(u[i]):'—')+'</span>').join('')+'</small></button>'
+  }).join('')
+  $('note').innerHTML='<b>'+status+'</b> 実加熱 '+num(d[5],1)+' kW ・ 還流 '+num(d[3],2)+' mol/s'
+}
+function run(flag){
+  playing=flag
+  document.body.classList.toggle('running',flag)
+  $('play').innerHTML='<i data-icon>'+icon(flag?'pause':'play')+'</i><strong>'+(flag?'一時停止':tick?'再開':'開始')+'</strong>'
+  if(!flag){d.set(now);before.set(now);acc=0}
+  dirty=true
+}
+function reset(){
+  tick=acc=0;sim.reset();updateInputs();now.set(new Float64Array(sim.memory.buffer,sim.snapshot(),320))
+  trend.clear();trend.record(now);run(false)
+}
+$('reset').onclick=reset;$('play').onclick=()=>run(!playing)
+$('helpBtn').onclick=()=>$('help').showModal()
+document.querySelectorAll('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close())
+document.addEventListener('visibilitychange',()=>{last=0})
+addEventListener('resize',()=>{dirty=true})
+let last=0,frames=0,stats=[]
+function frame(ms){
+  const force=playing||dirty
+  const elapsed=last?Math.max(0,(ms-last)/1000):0;last=ms
+  if(playing&&!document.hidden){
+    acc+=Math.min(1,elapsed)*speed
+    while(acc>=.05){
+      before.set(now);sim.step(.05);tick++;acc-=.05
+      now.set(new Float64Array(sim.memory.buffer,sim.snapshot(),320))
+      if(tick%10===0)trend.record(now)
+    }
+    for(let k=0;k<320;k++)d[k]=before[k]+(now[k]-before[k])*acc/.05
+    // Avoid mixing an undefined composition with the first valid composition.
+    for(let j=0;j<12;j++){
+      const p=32+j*24
+      for(const o of [6,9,14,17]){
+        let s=d[p+o]+d[p+o+1]+d[p+o+2]
+        if(s>1e-9)for(let i=0;i<3;i++)d[p+o+i]/=s
+      }
+      for(const o of [1,20])if(!before[p+o]||!now[p+o])d[p+o]=before[p+o]||now[p+o]
+    }
+  }
+  if(dirty||ms-lastPaint>160&&playing){
+    lastPaint=ms;dirty=false;dataUI();trend.update()
+  }
+  stats=scene.draw({force,elapsed,running:playing,d,selected,mode,phase,tint,stream})
+  frames++;requestAnimationFrame(frame)
+}
+function failure(error){
+  $('failure').hidden=false
+  $('failure').textContent='起動できませんでした。WebGL 2 と WebAssembly に対応したブラウザで開いてください。 '+error.message
+  console.error(error)
+}
+window.addEventListener('error',e=>{if(e.error)failure(e.error)})
+async function start(){
+  legend()
+  sim=(await WebAssembly.instantiate(modelBytes,{env:Math})).instance.exports
+  scene=createColumn($('viewport'),selectObject)
+  selectObject(6,true);scene.go('all',6,true);highlight('angles',0)
+  reset();$('play').disabled=false;requestAnimationFrame(frame)
+}
+start().catch(failure)

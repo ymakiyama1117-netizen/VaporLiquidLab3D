@@ -1,0 +1,10 @@
+#!/bin/sh
+# Run from repository root with Zig 0.13.0 and Node.js on PATH.
+set -eu
+zig cc -target wasm32-freestanding -O3 -nostdlib -fno-builtin \
+ -Wl,--no-entry -Wl,--export=reset -Wl,--export=configure -Wl,--export=step \
+ -Wl,--export=snapshot -Wl,--export=profile -Wl,--export=test_bubble \
+ -Wl,--export=test_psat -Wl,--export-memory -s src/model.c -o model.wasm
+node tools/embed.cjs
+node tests/check.cjs
+node tests/pure.cjs

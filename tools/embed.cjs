@@ -1,0 +1,5 @@
+const fs=require('node:fs')
+const bytes=fs.readFileSync('model.wasm')
+const mod=new WebAssembly.Module(bytes)
+console.log(bytes.length,WebAssembly.Module.imports(mod),WebAssembly.Module.exports(mod))
+fs.writeFileSync('model.js',"const modelBytes=Uint8Array.from(atob('"+bytes.toString('base64')+"'),c=>c.charCodeAt(0))\n")
