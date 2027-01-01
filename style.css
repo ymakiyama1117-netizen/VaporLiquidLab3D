@@ -149,3 +149,11 @@ th{font-weight:500;color:var(--sub)}th:first-child{text-align:left}
 @media(max-width:430px){.camera .tabs button{padding:0 11px}#slow{padding:0 8px}}
 @media(max-width:360px){.camera .tabs button{padding:0 7px}.camera{gap:4px}}
 @media(max-height:520px) and (max-width:940px){.camera .tabs{max-width:160px}#flowBadge{top:7px;right:6px;left:auto;transform:none}}
+
+#viewSieve{display:block;width:100%;padding:7px;margin:6px 0 10px;border:1px solid #356079;border-radius:7px;background:#102a3c;color:#bfe8ff;font-size:13px}
+#hydraulicData .loading{display:flex;justify-content:space-between;align-items:center;background:#15343b;border-radius:7px;color:#65f0d3;padding:7px 10px;font-size:13px;margin-bottom:7px}
+#hydraulicData .limit{color:#ffca89;background:#462e23}
+#hydraulicData .row{font-size:12px}
+#hydraulicData .row b{font-size:13px}
+#hydraulicData>small{display:block;margin:12px 0 6px}
+#viewSieve[hidden]{display:none}

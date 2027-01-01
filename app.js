@@ -53,7 +53,7 @@ let flowOn=true,local,hydPanel=false,savedSpeed=2
 function panel(){
   const tray=flowOn&&selected>=1&&selected<=10
   $('readout').hidden=!tray
-  $('hydraulicData').hidden=!(tray&&hydPanel)
+  $('viewSieve').hidden=$('hydraulicData').hidden=!(tray&&hydPanel)
   $('stats').hidden=$('composition').hidden=!!(tray&&hydPanel)
   $('slow').hidden=!flowOn
   highlight('physics',flowOn?0:1)
@@ -73,18 +73,30 @@ $('slow').onclick=()=>{
   else{
     savedSpeed=$('rate').selectedIndex
     if(!(selected>=1&&selected<=10))selectObject(6,true)
+    if(phase==='liquid'){phase='both';highlight('phase',0)}
     rate(5);scene.go('bubble',selected);highlight('angles',-1)
     hydPanel=true;panel()
   }
   dirty=true
+}
+$('viewSieve').onclick=()=>{
+  if(!(selected>=1&&selected<=10))return
+  if(speed===.05)rate(savedSpeed)
+  phase='gas';highlight('phase',2);highlight('angles',-1)
+  sheet('');scene.go('holes',selected);dirty=true
 }
 function hydInfo(){
   const k=128*selected,a=local.data
   const row=(label,s)=>'<div class="row"><span>'+label+'</span><b>'+s+'</b></div>'
   const event=(name,val)=>'<div><small>'+name+'</small><b>'+Math.round(val).toLocaleString('ja-JP')+'</b></div>'
   const signed=v=>(v>0?'+':'')+v.toFixed(3)
-  let s=row('段圧 / 圧力差',num(a[k],2)+' kPa ・ '+Math.round(a[k+1])+' Pa')
+  const load=a[k+118],wet=a[k+8]>1e-7
+  const state=load>=1?'溢流域':a[k+116]>.001?'漏液あり':a[k+121]>.0001?'壁面凝縮':a[k+113]>.01?'気泡層あり':wet?'液あり':'空の段'
+  let s='<div class="loading'+(load>=1?' limit':'')+'"><b>'+state+'</b><span>負荷指標 '+num(load)+'</span></div>'
+  s+=row('段圧 / 圧力差',num(a[k],2)+' kPa ・ '+Math.round(a[k+1])+' Pa')
   s+=row('平均液深 / 速さ',num(a[k+8]*1000,1)+' mm ・ '+num(a[k+10]*100,1)+' cm/s')
+  s+=row('フロス高さ / 気体率',num(a[k+112]*1000,1)+' mm ・ '+pct(a[k+113])+'%')
+  s+=row('漏液 / 飛沫',num(a[k+116],3)+' / '+num(a[k+117],3)+' mol/s')
   s+='<table><thead><tr><th>流れ順</th><th>深さ mm</th><th>cm/s</th><th>液温 °C</th></tr></thead><tbody>'
   for(let i=0;i<6;i++){
     const p=k+16+i*16
@@ -93,9 +105,21 @@ function hydInfo(){
   s+='</tbody></table><small>代表泡の累計 ・ 実際の個数とは異なります</small>'
   s+='<div class="events">'+event('発生',a[k+4])+event('合体',a[k+5])+event('破裂',a[k+6])+'</div>'
   s+=row('泡の平均上昇速度',a[k+11]>.5?num(a[k+15]*100,1)+' cm/s':'—')
-  s+='<small>液への熱移動（kW）</small>'+row('顕熱 / 凝縮潜熱',signed(a[k+2]/1000)+' / '+signed(a[k+3]/1000))
+  s+=row('平均径 D₃₂ / 界面積',a[k+115]>1e-8?num(a[k+114]*1000)+' mm ・ '+num(a[k+115],3)+' m²':'—')
+  s+='<small>熱移動 ・ 温度</small>'
+  s+=row('壁 / トレー',num(a[k+119]-273.15,1)+' / '+num(a[k+120]-273.15,1)+' °C')
+  s+=row('壁面凝縮',num(a[k+121],4)+' mol/s')
+  s+=row('金属の蓄熱 / 放熱',signed(a[k+125]/1000)+' / '+num(a[k+126]/1000,3)+' kW')
+  s+='<small>気液の熱移動（kW）・ 潜熱は壁面凝縮を含む</small>'+row('顕熱 / 凝縮潜熱',signed(a[k+2]/1000)+' / '+signed(a[k+3]/1000))
   s+='<small>気相への正味移動（mol/s）・ 負は凝縮</small>'
   names.forEach((_,i)=>{s+='<div class="rate">'+key(i)+'<b>'+signed(a[k+12+i])+'</b></div>'})
+  const K=new Float64Array(sim.memory.buffer,sim.resistances(selected,3),3)
+  s+='<small>区画4の総括物質移動係数（推算）</small>'
+  for(let i=0;i<3;i++)s+='<div class="rate">'+key(i)+'<b>'+(K[i]>0?num(K[i]*1000,1)+' mm/s':'—')+'</b></div>'
+  s+='<small>液の物性 ・ 濡れた区画の平均（推算）</small>'
+  s+=row('密度',wet?num(a[k+122],1)+' kg/m³':'—')
+  s+=row('粘度',wet?num(a[k+123],3)+' mPa·s':'—')
+  s+=row('表面張力',wet?num(a[k+124]*1000,1)+' mN/m':'—')
   $('hydraulicData').innerHTML=s
 }
 
@@ -153,7 +177,7 @@ function legend(){
   dirty=true
 }
 $('mode').onchange=legend
-function stream(j,up,t){return new Float64Array(sim.memory.buffer,sim.profile(j,up,t),5)}
+function stream(j,up,t,lane=0){return new Float64Array(sim.memory.buffer,sim.profile(j,up,t,lane),5)}
 function dataUI(){
   const timed=d[0]>0
   $('clock').textContent=num(d[0],speed===.05?2:1)
@@ -161,7 +185,7 @@ function dataUI(){
   $('flowBadge').hidden=!(watching&&speed===.05)
   if(watching&&speed===.05){
     const f=local.data,j=selected*128
-    $('flowBadge').textContent='第'+selected+'段 ・ '+num(f[j],2)+' kPa ・ '+(f[j+11]>.5?'上昇 '+num(f[j+15]*100,1)+' cm/s':(tick?'泡の発生待ち':'開始後に蒸気が必要です'))
+    $('flowBadge').textContent='第'+selected+'段 ・ '+(f[j+118]>=1?'溢流域':num(f[j+112]*1000,1)+' mm フロス')+' ・ '+(f[j+11]>.5?'上昇 '+num(f[j+15]*100,1)+' cm/s':(tick?'泡の発生待ち':'開始後に蒸気が必要です'))
   }
   const status=!timed?'空の塔':d[3]>1e-5?'還流中':d[4]>1e-5?'凝縮中':d[301]>1e-5?'蒸気上昇':d[5]>1e-5?'昇温中':values[0]?'原料供給':'供給停止'
   $('status').textContent=playing?status:timed?'一時停止':'開始待ち'

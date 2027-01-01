@@ -10,6 +10,8 @@ function createColumn(host, selectObject) {
   control.minDistance=.35;control.maxDistance=60;control.enableDamping=true;control.dampingFactor=.16
   control.zoomSpeed=1.2;control.panSpeed=.8;control.screenSpacePanning=true
   const cV=V(),tV=V(),trayY=i=>3.43-(i-1)*.795,rad=1.24
+  // Keep the drawing buffer stable during playback on mobile WebKit.
+  const pixelLimit=matchMedia('(max-width:940px)').matches?1.1:1.4
   let redraw=true,W,H,goal,view='all',focus=6
   const position=(i)=>i===0?V(2.65,3.87,0):i===11?V(0,-5.03,0):V(0,trayY(i)+.32,0)
   function go(mode,i=focus,snap=false){
@@ -19,7 +21,10 @@ function createColumn(host, selectObject) {
     const center=whole?V(.18,-.37,0):p
     const d=whole?far:Math.max(6.2,6*H/W)
     const offset=mode==='side'?V(-.96,.09,.28):mode==='inside'?V(-.10,.075,.88):V(-.235,.174,1)
-    if(mode==='bubble'){center.x=i%2?.41:-.41;center.y-=.12;offset.set(.07,.165,1).setLength(Math.max(3.42,2.9*H/W))}
+    if(mode==='holes'){
+      center.set(i%2?.30:-.30,trayY(i),0)
+      offset.set(.045,.63,.33)
+    }else if(mode==='bubble'){center.x=i%2?.41:-.41;center.y-=.12;offset.set(.07,.165,1).setLength(Math.max(3.42,2.9*H/W))}
     else if(mode!=='inside')offset.setLength(d)
     else center.add(V(.18,-.035,-.27))
     goal={pos:center.clone().add(offset),center}
@@ -39,7 +44,7 @@ function createColumn(host, selectObject) {
       control.domElement=canvas;control.connect()
     }
     camera.aspect=W/H;camera.updateProjectionMatrix()
-    const fullDpr=Math.min(devicePixelRatio,W<500?1.4:1.35,Math.sqrt(1500000/(W*H)))
+    const fullDpr=Math.min(devicePixelRatio,pixelLimit,W<500?1.4:1.35,Math.sqrt(1500000/(W*H)))
     if(renderer.getPixelRatio()!==fullDpr)renderer.setPixelRatio(fullDpr)
     renderer.setSize(W,H,false)
     if(copy){canvas.width=renderer.domElement.width;canvas.height=renderer.domElement.height}
@@ -141,21 +146,39 @@ function createColumn(host, selectObject) {
     const lip=part(new T.TorusGeometry(r-.012,.015,6,60).rotateX(pi/2),solid(0),p,yAxis,true)
     pools.push({j,p,r,max,cap,mesh,lip,mat})
   }
+  // Shared, triangulated sieve decks. Shape coordinates (x, -z).
+  // The two skins and bore walls contain no discs covering either opening.
+  const plates=[],cache=new Map()
+  function plate(dir,lite){
+    const id=dir*(lite?1:2)
+    if(cache.has(id))return cache.get(id)
+    const shape=new T.Shape()
+    shape.absarc(0,0,1.211,0,tau,false)
+    const bore=(x,z,r)=>{
+      const path=new T.Path()
+      path.absarc(x,-z,r,0,tau,true);shape.holes.push(path)
+    }
+    for(let k=0;k<6;k++)for(let h=0;h<8;h++)
+      bore(dir*2.04*((k+.35+.3*(h&1))/6-.5),((h>>1)-1.5)*.023*14,.042)
+    bore(dir*1.067,.17,.092)
+    // Keep the outer rim round even at a distance.
+    const ring=shape.getPoints(30)
+    const outline=new T.Shape(ring);outline.holes=shape.holes
+    const g=new T.ExtrudeGeometry(outline,{depth:.030,bevelEnabled:false,curveSegments:lite?3:6,steps:1})
+    g.rotateX(-pi/2).translate(0,-.030,0)
+    cache.set(id,g);return g
+  }
   // Glass body, sieve plates and alternating downcomers
   cyl(V(0,.14,0),rad,8.08,glass,yAxis,80,true)
   for(let i=1;i<=10;i++){
     const y=trayY(i),sign=i%2?1:-1
-    cyl(V(0,y-.03,0),1.211,.056,metal)
+    const hi=plate(sign,false),lo=plate(sign,true)
+    const skin=surface(0,[.55,.71,.83])
+    const mesh=new T.Mesh(lo,skin)
+    mesh.position.y=y;scene.add(mesh);batches.push({mesh,hi,lo});plates.push(mesh)
     hoop(V(0,y-.025,0),1.235,.035,dark);hoop(V(0,y+.007,0),1.248,.015,rim)
-    // Same centers as the representative orifices in flow.h
-    for(let cell=0;cell<6;cell++)for(let hole=0;hole<8;hole++){
-      const u=(cell+.35+.3*(hole&1))/6-.5
-      const p=V(2.04*sign*u,y+.004,((hole>>1)-1.5)*.023*14)
-      cyl(p,.022,.013,navy,yAxis,6)
-      cyl(p,.030,.018,dark,yAxis,6,true)
-    }
-    const x=sign*1.02,z=.17
-    box(V(x,y+.056,z),.042,.112,.63,metal)
+    const x=sign*1.067,z=.17
+    box(V(.966*sign,y+.034,z),.016,.068,.58,metal)
     const bottom=i===10?-4.78:y-.73
     cyl(V(x,(y+bottom)/2,z),.132,y-bottom,clear,yAxis,16,true)
     hoop(V(x,bottom,z),.129,.018,rim)
@@ -239,7 +262,7 @@ function createColumn(host, selectObject) {
     anchors.push({el,id,p:V(...p),dx,dy})
   }
   // Particles are analytic point sprites. The camera can move between trays.
-  const N=16000,coords=new Float32Array(N*3),colors=new Float32Array(N*3),styles=new Float32Array(N*3)
+  const N=18000,coords=new Float32Array(N*3),colors=new Float32Array(N*3),styles=new Float32Array(N*3)
   const sprites=new T.BufferGeometry()
   for(const [key,a] of [['position',coords],['hue',colors],['style',styles]])sprites.setAttribute(key,new T.BufferAttribute(a,3).setUsage(T.DynamicDrawUsage))
   const material=new T.ShaderMaterial({
@@ -270,6 +293,11 @@ function createColumn(host, selectObject) {
     redraw=false;camera.updateMatrixWorld()
     const far=camera.position.distanceTo(control.target)>13
     for(const batch of batches)batch.mesh.geometry=far?batch.lo:batch.hi
+    for(let n=0;n<plates.length;n++){
+      const k=(n+1)*128
+      const color=mode==='temp'&&state.local?tint(d,0,state.local.data[k+120],0):[.55,.71,.83]
+      plates[n].material.uniforms.base.value.set(...color)
+    }
     material.uniforms.res.value=canvas.height/(2*Math.tan(camera.fov*pi/360))
     count=0
     heater.color.setRGB(.26+.74*Math.min(1,d[5]/36),.05+.20*d[5]/65,.015)
@@ -282,7 +310,7 @@ function createColumn(host, selectObject) {
     for(const {j,p,r,max,cap,mesh,lip,mat} of pools){
       const resolved=state.local&&j>0&&j<11
       if(j>0)drawFilm(state,j,p,dot,far)
-      const a=32+24*j,n=d[a],h=resolved?Math.min(.47,17*state.local.data[j*128+8]):Math.min(max,max*n/cap),flow=d[a+3],v=d[a+5],vin=d[a+4]
+      const a=32+24*j,n=d[a],h=resolved?Math.min(.62,9.4*state.local.data[j*128+112]):Math.min(max,max*n/cap),flow=d[a+3],v=d[a+5],vin=d[a+4]
       const c=tint(d,a+6,d[a+1],flow,d[a+21])
       mesh.visible=lip.visible=!resolved&&liquid&&h>.00003
       if(mesh.visible){
@@ -309,7 +337,15 @@ function createColumn(host, selectObject) {
           const sample=stream(j,1,j===1?.28*f:f)
           if(sample[0]<1e-6)continue
           const vapor=tint(sample,1,sample[4],sample[0],d[a+21]).map(q=>.16+.84*q)
-          dot(rr*Math.cos(ang),p.y+h+L*f,rr*Math.sin(ang),.022+b*.037,vapor,.44,0)
+          let x=rr*Math.cos(ang),zz=rr*Math.sin(ang)
+          if(state.local&&j>1){
+            // Join the inlet plume to a receiving perforation.
+            const lane=k%6,hole=(k*5+(k>>3))%8,sign=(j-1)%2?1:-1
+            const approach=f*f*f
+            x+=(sign*2.04*((lane+.35+.3*(hole&1))/6-.5)-x)*approach
+            zz+=(((hole>>1)-1.5)*.023*14-zz)*approach
+          }
+          dot(x,p.y+h+L*f,zz,.022+b*.037,vapor,.44,0)
         }
       }
       if(resolved||state.local&&j===11)continue
@@ -344,7 +380,11 @@ function createColumn(host, selectObject) {
         dot(p.x,p.y,p.z,r*Math.min(1.82,.64+Math.sqrt(q)*1.1)*(fall?Math.sqrt(.3/(.16+f))*.94:1),pulse?c.map(q=>q*.65+.49):c,up?.46:.96,up)
       }
     }
-    sprites.setDrawRange(0,count);for(const a of Object.values(sprites.attributes))a.needsUpdate=true
+    sprites.setDrawRange(0,count)
+    for(const a of Object.values(sprites.attributes)){
+      a.clearUpdateRanges()
+      if(count){a.addUpdateRange(0,3*count);a.needsUpdate=true}
+    }
     const labels=camera.position.distanceTo(control.target)>15&&Math.abs(camera.position.z)>9
     for(const tag of anchors){
       const v=tV.copy(tag.p).project(camera),x=(v.x+1)*W/2+tag.dx,y=(1-v.y)*H/2+tag.dy
@@ -357,5 +397,5 @@ function createColumn(host, selectObject) {
     if(copy){copy.clearRect(0,0,canvas.width,canvas.height);copy.drawImage(renderer.domElement,0,0)}
     return diagnostics=[count,renderer.info.render.calls,renderer.info.render.triangles]
   }
-  return {draw,go}
+  return {draw,go,sieves:plates}
 }

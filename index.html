@@ -4,7 +4,7 @@
 <meta name="theme-color" content="#09121e">
 <title>Vapor Lab｜三成分の非定常蒸留</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head><body>
 <header>
  <div class="brand"><svg viewBox="0 0 36 40" width="34" height="38" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M18 2 33 10.7V29L18 38 3 29V10.7Z"/><path d="m4 11 14 8.5L32 11M4 19l14 8.5L32 19M18 19.5V37"/><circle fill="currentColor" stroke="none" cx="18" cy="10" r="3"/></svg>Vapor Lab</div>
@@ -50,6 +50,7 @@
   <div class="section">
    <div class="picker"><button id="prev" aria-label="前の段">‹</button><select id="tray" aria-label="段または流路を選択"></select><button id="next" aria-label="次の段">›</button></div>
    <div class="tabs" id="readout"><button class="on">組成・流量</button><button>流動・伝熱</button></div>
+   <button id="viewSieve" hidden>穴を上から見る ・ 気相表示</button>
    <div id="hydraulicData" hidden></div>
    <div id="stats"></div>
    <div id="composition"></div>
@@ -86,24 +87,28 @@
  <div class="cap"><i data-icon="info"></i>使い方と計算の根拠<button class="close" aria-label="閉じる">×</button></div>
  <div class="body prose">
  <h3>空の塔から始める</h3>
- <p>「開始」を押すと、25 °C の混合原料が第6段へ入ります。標準の流動モデルでは約23秒で塔底が沸騰し、約35秒で還流が始まります。さらに時間を進め、留出液にエタノールが濃縮する様子を観察しましょう。</p>
+ <p>「開始」を押すと、25 °C の混合原料が第6段へ入ります。標準の流動モデルでは約21秒で塔底が沸騰し、約35秒で還流が始まります。さらに時間を進め、留出液にエタノールが濃縮する様子を観察しましょう。</p>
  <p>1本指か左ドラッグで回転、ピンチかホイールで拡大、2本指か右ドラッグで移動。段やラベルを押して選び、「拡大」「内部」で近づきます。「全体」で視点を戻せます。円形の矢印ボタンで、設定を維持したまま空塔に戻ります。</p>
  <p>操作できる範囲は原料 0～2 mol/s、各成分 0～100 mol%、加熱 0～65 kW、還流比 0～6 です。物性モデルは途中で切り替えられます。同じ初期条件で比較するには空塔に戻してください。</p>
  <h3>泡と流れを観察する</h3>
  <p>開始して40秒ほど進め、第6段の「泡を観察」を押すと0.05倍速で近づきます。気泡が接触すると合体し、液面で破裂すると輪が広がります。もう一度押すと元の倍率に戻ります。「流動・伝熱」では選択段の圧力、区画別の液深・温度、代表泡の発生・合体・破裂、熱・物質移動を確認できます。</p>
- <p>流動ありでは浅い液層を流れ方向に6分割し、水位勾配・慣性・抵抗と堰の越流で輸送量を計算します。上向き蒸気から穴の圧力損失を計算し、段圧を気液平衡に反映します。代表泡は浮力と抗力で上昇します。全ての微小な泡や渦を解く3D CFDではありません。泡の大きさ、縦横比や移動係数は教育用に近似しています。</p>
+ <p>流動ありでは浅い液層を流れ方向に6分割し、水位勾配・慣性・抵抗と堰の越流で輸送量を計算します。上向き蒸気から穴の圧力損失を計算し、段圧を気液平衡に反映します。代表泡は気泡群の流れと浮力・抗力で上昇します。全ての微小な泡や渦を解く3D CFDではありません。泡の大きさ、縦横比や移動係数は教育用に近似しています。</p>
  <p>「完全混合」は初版の等圧段モデルです。計算方式は空塔で選べます。圧力の色はトレイ液底または段の気相圧、液速の色は各区画の出口速度の絶対値です。未計算の場所は灰色です。</p>
  <h3>色と数値の読み方</h3>
  <p>水は青、エタノールは赤、1,3-プロパンジオール（1,3-PDO）は黄です。ほぼ均等な混合液は暗く、偏るほど明るくなります。色は識別用で、実際の色ではありません。光沢や厚みでも変わるので、正確な割合は棒グラフで確認してください。「—」は相や流れが存在しない場合にも表示します。</p>
  <p>液面は保有量、泡の数は蒸気流量、管内の光点は移動方向と流量を示します。気液の表示切替は計算に影響しません。温度と流出量は各相の値です。段の気相欄は上方へ出る蒸気を示します。配管内は計算した輸送遅れに従いますが、個々の泡・液滴の運動、寸法、配管出口の描写は模式図です。</p>
+ <h3>段内とトレーの穴</h3>
+ <p>「観察」→「流動・伝熱」→「穴を上から見る」で液を隠し、選択段の貫通孔に近づきます。「気液」と「全体」で戻ります。各段の48穴は代表位置です。液深は泡を除いた値、フロス高さは泡を含む値です。温度表示ではトレー板も温度で色が変わります。</p>
+ <p>蒸気が弱いときは穴から漏れる液、強いときは上に運ばれる飛沫、起動中は壁の凝縮液に注目してください。負荷指標1以上で溢流域とみなします。教材用の推算で、実際の運転限界を示しません。液の流入出は漏液と飛沫の移動も含みます。</p>
+ <p>泡径分布から界面積を見積もり、顕熱移動と各成分の二重境膜抵抗に反映します。壁・トレーの熱容量、外気への放熱、密度・粘度・表面張力の簡略な組成・温度依存を含みます。これらの係数と混合則は仮定を含み、実装置での検証はありません。</p>
  <h3>物性と検証</h3>
  <p>塔頂 101.3 kPa、理想気体、液相は NRTL または理想溶液。NRTL は τᵢⱼ = Bᵢⱼ / T、α = 0.30（仮定）。B は二成分51点からの回帰値です。行 i から列 j の順で、単位は K です。</p>
  <table><thead><tr><th>i ＼ j</th><th>水</th><th>エタノール</th><th>1,3-PDO</th></tr></thead>
  <tbody><tr><th>水</th><td>—</td><td>688.41</td><td>584.70</td></tr><tr><th>エタノール</th><td>−63.55</td><td>—</td><td>−93.41</td></tr><tr><th>1,3-PDO</th><td>−323.45</td><td>293.02</td><td>—</td></tr></tbody></table>
- <p>未使用の三成分39点（353.16～375.81 K）での泡点の平均絶対誤差は NRTL で 1.23 K、理想溶液で 4.99 K。範囲外や動的挙動への精度保証はありません。熱容量・潜熱は文献代表値を一定とし、全凝縮器の出口は 50 °C。還流比は還流量 ÷ 留出量です。加熱は底液量に応じて制限します。</p>
+ <p>未使用の三成分39点（353.16～375.81 K）での泡点の平均絶対誤差は NRTL で 1.23 K、理想溶液で 4.99 K。範囲外や動的挙動への精度保証はありません。熱容量・潜熱は文献代表値を一定とし、全凝縮器では 50 °C を冷却の目標とします。還流比は還流量 ÷ 留出量です。加熱は底液量に応じて制限します。</p>
  <p><a href="https://trc.nist.gov/ThermoML/10.1016/j.jct.2013.08.020.html" target="_blank" rel="noopener">Lai ほかの測定値・NIST ThermoML</a>　<a href="https://github.com/ymakiyama1117-netizen/VaporLiquidLab3D#readme" target="_blank" rel="noopener">計算式・物性出典・検証記録</a></p>
  <p>本教材は架空の段モデルです。実設備の起動手順、設計、運転、安全判断には使用できません。</p>
  </div>
 </dialog>
-<script src="vendor/three.js"></script><script src="model.js"></script><script src="flowview.js"></script><script src="scene.js"></script><script src="history.js"></script><script src="app.js"></script>
+<script src="vendor/three.js"></script><script src="model.js?v=3"></script><script src="flowview.js?v=3"></script><script src="scene.js?v=3"></script><script src="history.js"></script><script src="app.js?v=3"></script>
 </body></html>

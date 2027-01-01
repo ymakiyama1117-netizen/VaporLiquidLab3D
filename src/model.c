@@ -1,4 +1,4 @@
-// Adiabatic stage inventories plus finite transit times. SI, mol, K.
+// Non-isothermal stage inventories plus finite transit times. SI, mol, K.
 extern double exp(double) __attribute__((import_name("exp"))); extern double log(double) __attribute__((import_name("log")));
 typedef unsigned long Size;
 void *memset(void *dst,int v,Size n){unsigned char *p=dst;while(n--)*p++=v;return dst;}
@@ -14,7 +14,7 @@ typedef struct {double n[NC],h;} Parcel;
 typedef struct {Parcel q[MAXLAG],hold;int pos;} Line;
 typedef struct {
     Parcel liq;
-    Line down,up;
+    Line down,up,leak,mist;
     double K,boil,lin,lout,vin,vout,y[NC],gasK;
 } Tray;
 static struct {
@@ -55,6 +55,7 @@ void configure(double flow,double w,double e,double d,double kW,double R,int ide
     lab.ratio=clamp(R,0,6);lab.ideal=ideal!=0;
 }
 #include "flow.h"
+#include "metal.h"
 void reset(void){
     reset_flow();
     memset(&lab,0,sizeof lab);
@@ -115,10 +116,14 @@ void step(double dt){
     if(!lab.dt)lab.dt=dt==.025||dt==.0125||dt==.01||dt==.0625?dt:.05;
     dt=lab.dt;
     lab.clock+=dt;lab.D=lab.Btm=lab.R=lab.Q=lab.C=0;
-    Parcel li[NS]={0},vi[NS]={0};
+    Parcel li[NS]={0},vi[NS]={0},rain[NS][NX]={0};
     for(int j=0;j<NS;j++){
         if(j<LAST)li[j+1]=pop(&lab.s[j].down);
         if(j)vi[j-1]=pop(&lab.s[j].up);
+        if(hydro.active&&j>0&&j<LAST){
+            arrive(j,0,&lab.s[j].leak,rain[j+1]);
+            arrive(j,1,&lab.s[j].mist,rain[j-1]);
+        }
     }
     Parcel f=pop(&lab.feed);
     mix(&li[FEED],&f,1);
@@ -131,12 +136,19 @@ void step(double dt){
         s->lin=sum(li[j].n)/dt;s->vin=sum(vi[j].n)/dt;
         int cross=hydro.active&&j>0&&j<LAST;
         hydro.tr[j].p=pressure;
+        EACHX(k){
+            s->lin+=sum(rain[j][k].n)/dt;
+            if(!cross)mix(&li[j],&rain[j][k],1);
+        }
         Parcel l={0},v;
         if(cross){
-            v=across(j,li[j],vi[j],dt,&l);
+            Parcel w={0},e={0};
+            v=across(j,li[j],vi[j],dt,&l,&w,&e,rain[j]);
+            dispatch(j,0,&s->leak,w);dispatch(j,1,&s->mist,e);
             pressure+=hydro.tr[j].drop*.001;
         }else{
             mix(&s->liq,&li[j],1);
+            if(hydro.active&&j==LAST)warmMetal(j,dt);
             v=contact(s,vi[j],j,dt,pressure,1);
         }
         s->vout=sum(v.n)/dt;norm(s->y,&v);
@@ -148,6 +160,7 @@ void step(double dt){
         if(cross)flow=sum(l.n)/dt;
         else if(n>0)l=take(&s->liq,flow*dt/n);
         s->lout=flow;
+        if(cross)EACHX(i)s->lout+=hydro.tr[j].weep[i]+hydro.tr[j].spray[i];
         if(j==0){
             Parcel d=take(&l,1/(1+lab.ratio));mix(&lab.top,&d,1);
             lab.D=sum(d.n)/dt;lab.R=sum(l.n)/dt;
@@ -159,11 +172,13 @@ void step(double dt){
             // Diagnostic lanes only. The kettle has one mixed mass inventory.
             Channel *f=&hydro.tr[j];
             double gasVol=s->vout*8.314462618*s->gasK/(1000*pressure);
-            double diameter=departure();
+
             int count=(int)(dt/.005+.999999);
             EACHX(k){
                 f->c[k]=(Parcel){0};
                 mix(&f->c[k],&s->liq,1./NX);
+                properties(f,k,0);
+                double diameter=departure(f,k);
                 f->q[k]=gasVol/NX;
                 for(int u=0;u<count;u++)disperse(f,k,dt/count,diameter);
             }
@@ -184,6 +199,10 @@ double *snapshot(void){
         a[20]=s->gasK;
         if(hydro.active)flow_snapshot(j,a);else a[21]=a[22]=a[23]=0;
         mix(&all,&s->liq,1);mix(&all,&s->up.hold,1);mix(&all,&s->down.hold,1);
+        if(hydro.active){
+            if(j)all.h+=stored(hydro.tr+j,j);
+            mix(&all,&s->leak.hold,1);mix(&all,&s->mist.hold,1);
+        }
     }
     EACH(i){
         r[7+i]=lab.F.n[i];r[10+i]=lab.top.n[i];r[13+i]=lab.base.n[i];
@@ -196,14 +215,19 @@ double *snapshot(void){
     return out;
 }
 // Exact pipeline profile, sampled at the parcel nearest the fractional distance.
-double *profile(int j,int up,double distance){
+double *profile(int j,int up,double distance,int lane){
     static double a[5];
     Line *l=j<0?&lab.feed:up?&lab.s[j].up:&lab.s[j].down;
     double lag=j<0?.5:up?(j==1?.5:.25):(j==0?.75:.25);
+    if(up==2){l=&lab.s[j].leak;lag=.25;}
+    if(up==3)l=&lab.s[j].mist;
     if(lab.dt==0){memset(a,0,sizeof a);return a;}
     int count=(int)(lag/lab.dt+.5);
-    Parcel *p=&l->q[(l->pos+count-1-(int)(clamp(distance,0,.99999)*count))%count];
+    int slot=(l->pos+count-1-(int)(clamp(distance,0,.99999)*count))%count;
+    Parcel *p=&l->q[slot];
     a[0]=sum(p->n)/lab.dt;norm(a+1,p);
-    a[4]=a[0]>1e-9?REF+(p->h-(up?dot(p->n,HV):0))/dot(p->n,CP):0;
+    a[4]=a[0]>1e-9?REF+(p->h-(up==1?dot(p->n,HV):0))/dot(p->n,CP):0;
+    if((up==2||up==3)&&lane>0&&lane<=NX)
+        a[0]*=hydro.tr[j].routes[up-2][slot][lane-1];
     return a;
 }

@@ -15,7 +15,26 @@ async function check(engine,name,width,height,deviceScaleFactor){
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,250))})
   page.setDefaultTimeout(25000)
   const tap=async selector=>phone?page.tap(selector):page.click(selector)
-  const shot=async n=>{if(shots)await page.screenshot({path:path.join(shots,name+n+'.png'),scale:'css'})}
+  const shot=async n=>{
+    const verify=['empty','active','bubble','sieve','short','portrait'].includes(n)
+    if(!shots&&!verify)return
+    const raw=await page.screenshot({path:shots?path.join(shots,name+n+'.png'):undefined,scale:'css'})
+    if(!verify)return
+    // Verify the composited screenshot as well as the WebGL drawing buffer.
+    const visible=await page.evaluate(async base64=>{
+      const pic=new Image();pic.src='data:image/png;base64,'+base64
+      await pic.decode()
+      const {x,y,width,height}=document.getElementById('viewport').getBoundingClientRect()
+      const c=document.createElement('canvas');c.width=c.height=90
+      const ctx=c.getContext('2d')
+      ctx.drawImage(pic,x+.27*width,y+.23*height,.46*width,.55*height,0,0,90,90)
+      const pix=ctx.getImageData(0,0,90,90).data
+      let lit=0
+      for(let i=0;i<pix.length;i+=4)if(pix[i]+pix[i+1]+pix[i+2]>285)lit++
+      return lit
+    },raw.toString('base64'))
+    assert.ok(visible>100,name+' '+n+' lost 3D layer ('+visible+')')
+  }
   const read=()=>page.evaluate(()=>({t:now[0],v:now[301],D:now[1],R:now[3],B:now[2],
     particles:stats[0],running:playing,step:tick,ethanol:now[39],error:Math.max(...now.slice(19,22).map(Math.abs))}))
   const until=async time=>page.waitForFunction(t=>d[0]>=t,time,{timeout:45000})
@@ -26,13 +45,34 @@ async function check(engine,name,width,height,deviceScaleFactor){
      console.log(name,'browser process private bytes',measurement.trim())
    }
   }
+  async function perforated(){
+    const count=await page.evaluate(()=>{
+      const T=THREE
+      let opened=0,solid=0
+      for(let j=1;j<=10;j++){
+        const plate=scene.sieves[j-1],sign=j%2?1:-1
+        for(const side of [-1,1]){
+          const ray=new T.Raycaster(new T.Vector3(0,plate.position.y+side*.1,0),new T.Vector3(0,-side,0),0,.18)
+          if(ray.intersectObject(plate).length)solid++
+          for(let k=0;k<6;k++)for(let b=0;b<8;b++){
+            ray.ray.origin.x=sign*2.04*((k+.35+.3*(b&1))/6-.5)
+            ray.ray.origin.z=((b>>1)-1.5)*.023*14
+            if(!ray.intersectObject(plate).length)opened++
+          }
+        }
+      }
+      return [opened,solid]
+    })
+    console.log(name,'through holes and solid controls (both faces)',count)
+    assert.deepEqual(count,[960,20])
+  }
   const begin=Date.now()
   const res=await page.goto(url,{waitUntil:'load'})
   if(res)assert.ok(res.ok(),String(res.status()))
   await page.waitForFunction(()=>typeof frames==='number'&&frames>=2&&stats[1]>0)
   console.log(name, browser.version(),'entry ms',Date.now()-begin,await page.evaluate(()=>[innerWidth,innerHeight,document.body.scrollWidth,stats,sim.memory.buffer.byteLength]))
   assert.equal((await read()).particles,0)
-  await shot('empty')
+  await shot('empty');await perforated()
   await tap('#play');await until(2)
   assert.equal((await read()).v,0)
   await tap('#play')
@@ -85,9 +125,15 @@ async function check(engine,name,width,height,deviceScaleFactor){
   if(phone)await tap('[data-sheet="observations"]')
   assert.ok(await page.isVisible('#hydraulicData'))
   await shot('local')
+  assert.ok((await page.textContent('#hydraulicData')).includes('総括物質移動係数'))
+  await tap('#viewSieve')
+  await page.waitForTimeout(1400);await shot('sieve')
+  assert.equal(await page.evaluate(()=>phase),'gas')
+  await perforated()
+  await tap('#phase button:first-child');await tap('#angles button:first-child')
+  if(phone)await tap('[data-sheet="observations"]')
   await tap('#readout button:first-child')
   if(phone)await tap('[data-sheet=""]')
-  await tap('#slow')
   for(const val of ['velocity','press']){
     await page.selectOption('#mode',val)
     await page.waitForTimeout(650)
