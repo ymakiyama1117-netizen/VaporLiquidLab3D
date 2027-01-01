@@ -52,12 +52,13 @@ PC は左ドラッグで回転、ホイールでズーム、右ドラッグで�
 
 回帰に使わなかった 101.3 kPa の三成分39点で泡点の平均絶対誤差は NRTL 1.23 K、理想溶液 4.99 K。「流動あり」の標準条件 600 s で留出中のエタノールは 77.38 mol%、塔底の PDO は 41.94 mol%。試験した条件の累積成分収支残差は最大 7.37 × 10⁻¹¹ mol 以下です。PDO の低圧蒸気圧は別文献の1点と約30%の差があり、濃縮の傾向を学ぶ範囲に限ってください。
 
-[公開版](https://ymakiyama1117-netizen.github.io/VaporLiquidLab3D/) の「泡を観察」は PC の Chromium で平均 57.2 fps、スマホ幅の Windows 版 WebKit で平均 27.8 fps でした。全体の10倍速はそれぞれ 57.4 fps、17.5 fps です。装置を組み立てた状態で遠景・近景それぞれ480孔とダウンカマー10口を上下から検査しています。iPhone Safari と Android の実機は未確認です。[数値試験、性能、端末の限界](VALIDATION.md) と [物性の出典・範囲](THERMO.md) を参照してください。
+初期読み込みの合計は旧版 839,905 バイトから専用エンジン版 **150,994 バイト** へ約82%減りました。各ファイルを個別に gzip 圧縮すると約61 kBです。計算用の model.wasm は旧版とバイト単位で同一です。装置を組み立てた状態で遠景・近景それぞれ480孔とダウンカマー10口を上下から検査しています。スマホ幅の Windows 版 WebKit で各3回比較し、3倍速の全体表示は中央値 22.65 → 23.71 fps、泡の接写は 28.17 → 28.71 fps でした。速度差は試行間のばらつきの範囲です。iPhone Safari と Android の実機は未確認です。[数値試験、性能、端末の限界](VALIDATION.md) と [物性の出典・範囲](THERMO.md) を参照してください。
 
 ## ローカル実行と再ビルド
 
 配布フォルダの index.html を開きます。WebGL 2 と WebAssembly が必要です。ファイルを直接開けない環境ではこのディレクトリで `python -m http.server 8000 --bind 127.0.0.1` を実行し、http://127.0.0.1:8000/ を開けます。実行時に外部 API、CDN、ライブラリのインストールは不要です。
 
-- Zig 0.13.0 と Node.js がある環境で `sh tools/build.sh`。Windows では同じ zig cc オプションでビルド後に `node tools/embed.cjs`。model.js は model.wasm のバイト列を埋め込み、ローカルでも読み込めるようにしたものです。
+- Zig 0.13.0 と Node.js がある環境で `sh tools/build.sh`。Windows では同じ2つの zig cc コマンドでビルド後に `node tools/embed.cjs`。model.js と render.js はそれぞれの Wasm バイト列を埋め込み、ローカルでも読み込めるようにしたものです。
 - `node tests/flow.cjs`（流動と泡）、`node tests/waves.cjs`（全段の波と減衰）、`node tests/pure.cjs` と `node tests/check.cjs`（完全混合） は追加パッケージなし。回帰と比較の再現手順は [THERMO.md](THERMO.md)。ブラウザ試験は [VALIDATION.md](VALIDATION.md)。
-- 3D用に [Three.js r169](https://www.npmjs.com/package/three/v/0.169.0) の本体、OrbitControls、BufferGeometryUtils の mergeGeometries を esbuild 0.24.2 で1本のブラウザ用スクリプトにまとめました。[MIT ライセンス](vendor/three-LICENSE.txt)。形状とシェーダーは本教材用です。物性の原表や論文本文は配布していません。
+- [描画用Cコード](src/render.c) を別の Wasm にビルドし、render.js に埋め込みます。[WebGL 2](device.js) に直接頂点・インデックスを渡します。[装置の部品と配管](geometry.js)、[視点・タッチ操作](scene.js)、[液面と代表泡](flowview.js) も本教材専用です。Three.js および外部の描画ライブラリは読み込みません。物性の原表や論文本文は配布していません。
+- `node tests/render.cjs` でトレーの面積、頂点とインデックス、補間後の液面座標、計算と描画のメモリ分離を検査できます。

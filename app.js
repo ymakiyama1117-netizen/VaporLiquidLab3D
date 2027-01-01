@@ -291,7 +291,8 @@ async function start(){
   legend()
   sim=(await WebAssembly.instantiate(modelBytes,{env:Math})).instance.exports
   local=flowReader(sim)
-  scene=createColumn($('viewport'),selectObject)
+  const graphics=(await WebAssembly.instantiate(renderBytes,{env:Math})).instance.exports
+  scene=createColumn($('viewport'),selectObject,graphics)
   selectObject(6,true);scene.go('all',6,true);highlight('angles',0)
   reset();$('play').disabled=false;requestAnimationFrame(frame)
 }

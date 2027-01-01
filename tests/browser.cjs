@@ -45,30 +45,44 @@ async function check(engine,name,width,height,deviceScaleFactor){
      console.log(name,'browser process private bytes',measurement.trim())
    }
   }
-  async function perforated(){
+  async function perforated(expected){
     const count=await page.evaluate(()=>{
-      const T=THREE
-      // Include assembled flanges, skirts and both neighboring faces.
-      const solids=scene.sieves[0].parent.children.filter(o=>o.visible&&o.isMesh&&!o.material.transparent)
+      // Intersect the same indexed triangles passed to WebGL. Transform
+      // the ray into the instance's coordinates (alternate x, translate y).
+      const {deck,solid:frame,lod}=scene.geometry()
+      function hit(mesh,x,z,oy,sign){
+        const v=mesh.v,ix=mesh.i
+        for(let a=0;a<ix.length;a+=3){
+          const i=12*ix[a],j=12*ix[a+1],k=12*ix[a+2]
+          const px=x-v[i],pz=z-v[i+2],bx=v[j]-v[i],bz=v[j+2]-v[i+2]
+          const cx=v[k]-v[i],cz=v[k+2]-v[i+2]
+          const det=bx*cz-bz*cx
+          if(Math.abs(det)<1e-12)continue
+          const u=(px*cz-pz*cx)/det,w=(bx*pz-bz*px)/det
+          if(u< -1e-7||w< -1e-7||u+w>1.0000001)continue
+          const y=v[i+1]*(1-u-w)+v[j+1]*u+v[k+1]*w
+          const t=(oy-y)*sign
+          if(t>=0&&t<=.36)return true
+        }
+        return false
+      }
       let opened=0,solid=0,drains=0
       for(let j=1;j<=10;j++){
-        const plate=scene.sieves[j-1],sign=j%2?1:-1
+        const sign=j%2?1:-1,y=3.43-(j-1)*.795
         for(const side of [-1,1]){
-          const ray=new T.Raycaster(new T.Vector3(0,plate.position.y+side*.18,0),new T.Vector3(0,-side,0),0,.36)
-          if(ray.intersectObjects(solids,false).length)solid++
-          ray.ray.origin.x=sign*1.067;ray.ray.origin.z=.17
-          if(!ray.intersectObjects(solids,false).length)drains++
+          const blocked=(x,z)=>hit(deck,x,z,side*.18,side)||hit(frame,x*sign,z,y+side*.18,side)
+          if(blocked(0,0))solid++
+          if(!blocked(1.067,.17))drains++
           for(let k=0;k<6;k++)for(let b=0;b<8;b++){
-            ray.ray.origin.x=sign*2.04*((k+.35+.3*(b&1))/6-.5)
-            ray.ray.origin.z=((b>>1)-1.5)*.023*14
-            if(!ray.intersectObjects(solids,false).length)opened++
+            const x=2.04*((k+.35+.3*(b&1))/6-.5),z=((b>>1)-1.5)*.023*14
+            if(!blocked(x,z))opened++
           }
         }
       }
-      return [opened,solid,drains]
+      return [opened,solid,drains,lod]
     })
-    console.log(name,'through holes and solid controls (both faces)',count)
-    assert.deepEqual(count,[960,20,20])
+    console.log(name,'assembled open holes, solid controls, drains and LOD',count)
+    assert.deepEqual(count,[960,20,20,expected])
   }
   const begin=Date.now()
   const res=await page.goto(url,{waitUntil:'load'})
@@ -76,7 +90,23 @@ async function check(engine,name,width,height,deviceScaleFactor){
   await page.waitForFunction(()=>typeof frames==='number'&&frames>=2&&stats[1]>0)
   console.log(name, browser.version(),'entry ms',Date.now()-begin,await page.evaluate(()=>[innerWidth,innerHeight,document.body.scrollWidth,stats,sim.memory.buffer.byteLength]))
   assert.equal((await read()).particles,0)
-  await shot('empty');await perforated()
+  await shot('empty');await perforated(0)
+  assert.ok(await page.evaluate(()=>typeof THREE==='undefined'&&!document.querySelector('script[src*="three"]')))
+  const rect=await page.locator('#viewport canvas').boundingBox()
+  const x=rect.x+.50*rect.width,y=rect.y+.48*rect.height
+  if(phone){
+    await page.touchscreen.tap(x,y)
+    assert.ok(await page.isVisible('#observations.shown'))
+    await tap('[data-sheet=""]')
+  }else{
+    const original=await page.evaluate(()=>scene.camera())
+    await page.mouse.move(x,y);await page.mouse.down()
+    await page.mouse.move(x+50,y+8,{steps:6});await page.mouse.up()
+    await page.mouse.wheel(0,-80);await page.waitForTimeout(300)
+    const moved=await page.evaluate(()=>scene.camera())
+    assert.ok(moved[0]!==original[0]&&moved[6]<original[6])
+  }
+  await page.evaluate(()=>{selectObject(6,true);scene.go('all',6,true);highlight('angles',0)})
   await tap('#play');await until(2)
   assert.equal((await read()).v,0)
   await tap('#play')
@@ -156,7 +186,7 @@ async function check(engine,name,width,height,deviceScaleFactor){
   await tap('#viewSieve')
   await page.waitForTimeout(1400);await shot('sieve')
   assert.equal(await page.evaluate(()=>phase),'gas')
-  await perforated()
+  await perforated(1)
   await tap('#phase button:first-child');await tap('#angles button:first-child')
   if(phone)await tap('[data-sheet="observations"]')
   await tap('#readout button:first-child')

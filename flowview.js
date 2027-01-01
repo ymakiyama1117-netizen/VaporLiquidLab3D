@@ -39,104 +39,27 @@ function flowReader(api){
     }
   }
 }
-// A shared grid layout for circular trays, with skirts down to the deck.
-function filmRenderer(T,scene){
-  const mat=new T.ShaderMaterial({
-    transparent:true,side:T.DoubleSide,depthWrite:false,
-    vertexShader:`
-      attribute vec3 hue;
-      attribute float wet,aeration;
-      varying vec3 col,N,E;
-      varying float depth,top,foam,slope;
-      void main(){
-        col=hue;foam=aeration;depth=wet;top=uv.y;
-        N=normalMatrix*normal;
-        slope=dot(normalize(normal),vec3(.55,0.,.83));
-        vec4 p=modelViewMatrix*vec4(position,1.);
-        E=-p.xyz;gl_Position=projectionMatrix*p;
-      }`,
-    fragmentShader:`
-      varying vec3 col,N,E;
-      varying float depth,top,foam,slope;
-      void main(){
-        if(depth<.0004)discard;
-        vec3 n=normalize(N),eye=normalize(E);
-        vec3 r=reflect(-eye,n);
-        float fres=pow(1.-abs(dot(n,eye)),3.);
-        float shine=pow(max(0.,dot(r,normalize(vec3(-.3,.56,-.84)))),22.);
-        float pin=pow(max(0.,dot(r,normalize(vec3(.38,.28,-.84)))),65.);
-        vec3 c=col*(.62+.33*top)+vec3(.035,.092,.128)*top;
-        float crest=smoothstep(.02,.29,slope);
-        c*=1.-.31*top*smoothstep(.03,.34,-slope);
-        c+=vec3(.48,.81,1.)*(.25*fres+.46*shine+.61*pin+.075*foam+.48*crest*top);
-        gl_FragColor=vec4(c,(.73+.10*top-.21*foam)*smoothstep(0.,.023,depth));
-      }`
-  })
-  mat.forceSinglePass=true
-  function sheet(nx,nz){
-    const g=new T.BufferGeometry(),ix=[],uv=[],pos=[],stride=nz+3
-    for(let i=0;i<=nx;i++){
-      const a=i*Math.PI/nx,r=1.201*Math.sin(a)
-      for(let n=-1;n<=nz+1;n++){
-        const side=n<0||n>nz,b=i*stride+n+1
-        uv.push(-1.201*Math.cos(a),side?0:1)
-        pos.push(0,0,r*(1-2*Math.min(nz,Math.max(0,n))/nz))
-        if(i<nx&&n<=nz)ix.push(b,b+1,b+stride,b+stride,b+1,b+stride+1)
-      }
-    }
-    g.setIndex(ix)
-    g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
-    for(const [key,n] of [['position',3],['normal',3],['hue',3],['wet',1],['aeration',1]]){
-      const data=key==='position'?new Float32Array(pos):new Float32Array(uv.length/2*n)
-      g.setAttribute(key,new T.BufferAttribute(data,n).setUsage(T.DynamicDrawUsage))
-    }
-    g.userData.stride=stride
-    return g
-  }
-  const meshes=[],detail=sheet(48,36)
-  for(let j=1;j<=10;j++){
-    const mesh=new T.Mesh(sheet(20,12),mat)
-    mesh.userData.base=mesh.geometry
-    mesh.renderOrder=2;mesh.frustumCulled=false;mesh.visible=false
-    scene.add(mesh);meshes[j]=mesh
-  }
-  // All expanding annuli in one dynamic draw, following the local surface.
-  const rings=new T.BufferGeometry(),segments=20,indices=[],unit=[]
-  const points=11*96*segments*2
-  const ringPos=new T.BufferAttribute(new Float32Array(3*points),3).setUsage(T.DynamicDrawUsage)
-  const fade=new T.BufferAttribute(new Float32Array(points),1).setUsage(T.DynamicDrawUsage)
-  for(let n=0;n<segments;n++){
-    const a=n*2*Math.PI/segments
-    unit.push([Math.cos(a),Math.sin(a)])
-  }
-  for(let n=0;n<points;n+=2){
-    const next=(n+2)%(2*segments)===0?n+2-2*segments:n+2
-    indices.push(n,n+1,next,next,n+1,next+1)
-  }
-  rings.setAttribute('position',ringPos);rings.setAttribute('strength',fade);rings.setIndex(indices)
-  const spray=new T.Mesh(rings,new T.ShaderMaterial({
-    transparent:true,side:T.DoubleSide,depthWrite:false,
-    vertexShader:'attribute float strength;varying float a;void main(){a=strength;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:'varying float a;void main(){gl_FragColor=vec4(.70,.97,1.,a);}'
-  }))
-  spray.frustumCulled=false;spray.renderOrder=3;spray.material.forceSinglePass=true;scene.add(spray)
+// The rendering module receives only a copy of each tray's display values.
+function filmRenderer(device,wasm){
+  const {rings,segments}=device
+  const input=new Float32Array(wasm.memory.buffer,wasm.input(),30)
+  const field=new Float32Array(wasm.memory.buffer,wasm.field(),288)
+  const unit=Array.from({length:segments},(_,n)=>[Math.cos(2*Math.PI*n/segments),Math.sin(2*Math.PI*n/segments)])
   let count=0
   function flush(){
-    spray.visible=count>0;rings.setDrawRange(0,3*count)
-    if(count)for(const a of [ringPos,fade]){
-      a.clearUpdateRanges();a.addUpdateRange(0,a.itemSize*count);a.needsUpdate=true
-    }
     const result=count/(segments*2)
     count=0
     return result
   }
+  function pool(p,r,h,c){
+    input.set([h,...c,0])
+    wasm.sheet(p.x,p.y,r,0,0)
+  }
   const at=x=>Math.min(5,Math.max(0,(x/2.04+.5)*6-.5))
   const level=h=>Math.min(.62,9.4*h)
-  function draw(state,j,p,dot,far,visible){
+  function draw(state,j,p,dot,far){
     const {local,phase,d,tint}=state
-    const kettle=j===11,mesh=meshes[j],dir=j%2?1:-1
-    if(!visible){if(mesh)mesh.visible=false;return}
-    if(!kettle)mesh.visible=!!local&&phase!=='gas'&&d[32+24*j]>1e-7
+    const kettle=j===11,dir=j%2?1:-1
     if(!local)return
     const data=local.data,m=128*j,stage=32+24*j
     const heights=[],rgb=[]
@@ -160,25 +83,12 @@ function filmRenderer(T,scene){
       return h+Math.max(-.45*h,Math.min(.45*h,30*ripple(x,z)))
     }
     const near=!far&&j===state.selected
-    if(!kettle&&mesh.visible){
-      mesh.geometry=near?detail:mesh.userData.base
-      const {position,hue,wet,aeration,uv,normal}=mesh.geometry.attributes
-      const stride=mesh.geometry.userData.stride
-      for(let a=0;a<position.count;a+=stride){
-        const x=uv.getX(a),t=at(x),k=Math.floor(t),u=t-k,ix=m+27+16*k
-        const l=rgb[k],r=rgb[Math.min(5,k+1)]
-        const foam=data[ix]*(1-u)+data[Math.min(m+107,ix+16)]*u
-        for(let n=a;n<a+stride;n++){
-          const z=position.getZ(n),H=surface(x,z)
-          position.setXYZ(n,x*dir,p.y+uv.getY(n)*H,z)
-          hue.setXYZ(n,l[0]*(1-u)+r[0]*u,l[1]*(1-u)+r[1]*u,l[2]*(1-u)+r[2]*u)
-          wet.setX(n,H);aeration.setX(n,foam)
-          const dx=surface(x-.052,z)-surface(x+.052,z)
-          const dz=surface(x,z-.052)-surface(x,z+.052)
-          normal.setXYZ(n,dir*dx,.104,dz)
-        }
+    if(!kettle&&phase!=='gas'&&d[stage]>1e-7){
+      for(let k=0;k<6;k++){
+        input.set([heights[k],...rgb[k],data[m+27+16*k]],k*5)
       }
-      normal.needsUpdate=position.needsUpdate=hue.needsUpdate=wet.needsUpdate=aeration.needsUpdate=true
+      field.set(eta)
+      wasm.sheet(0,p.y,1.201,dir,+near)
       // Surface chevrons follow the integrated signed face velocity.
       for(let k=0;k<6;k++){
         const a=m+16+16*k,u=data[a+2]
@@ -259,8 +169,9 @@ function filmRenderer(T,scene){
             for(let n=0;n<2;n++){
               const rr=radius+n*(.008+.011*(1-life))
               const rx=x+rr*c,rz=z+rr*s
-              ringPos.setXYZ(count,rx*dir,p.y+surface(rx,rz)+.005,rz)
-              fade.setX(count++,n?0:alpha)
+              const index=4*count++
+              rings[index]=rx*dir;rings[index+1]=p.y+surface(rx,rz)+.005
+              rings[index+2]=rz;rings[index+3]=n?0:alpha
             }
           }
         }
@@ -280,5 +191,5 @@ function filmRenderer(T,scene){
       }
     }
   }
-  return {draw,flush}
+  return {draw,flush,pool}
 }
