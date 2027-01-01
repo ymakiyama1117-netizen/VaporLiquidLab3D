@@ -48,23 +48,27 @@ async function check(engine,name,width,height,deviceScaleFactor){
   async function perforated(){
     const count=await page.evaluate(()=>{
       const T=THREE
-      let opened=0,solid=0
+      // Include assembled flanges, skirts and both neighboring faces.
+      const solids=scene.sieves[0].parent.children.filter(o=>o.visible&&o.isMesh&&!o.material.transparent)
+      let opened=0,solid=0,drains=0
       for(let j=1;j<=10;j++){
         const plate=scene.sieves[j-1],sign=j%2?1:-1
         for(const side of [-1,1]){
-          const ray=new T.Raycaster(new T.Vector3(0,plate.position.y+side*.1,0),new T.Vector3(0,-side,0),0,.18)
-          if(ray.intersectObject(plate).length)solid++
+          const ray=new T.Raycaster(new T.Vector3(0,plate.position.y+side*.18,0),new T.Vector3(0,-side,0),0,.36)
+          if(ray.intersectObjects(solids,false).length)solid++
+          ray.ray.origin.x=sign*1.067;ray.ray.origin.z=.17
+          if(!ray.intersectObjects(solids,false).length)drains++
           for(let k=0;k<6;k++)for(let b=0;b<8;b++){
             ray.ray.origin.x=sign*2.04*((k+.35+.3*(b&1))/6-.5)
             ray.ray.origin.z=((b>>1)-1.5)*.023*14
-            if(!ray.intersectObject(plate).length)opened++
+            if(!ray.intersectObjects(solids,false).length)opened++
           }
         }
       }
-      return [opened,solid]
+      return [opened,solid,drains]
     })
     console.log(name,'through holes and solid controls (both faces)',count)
-    assert.deepEqual(count,[960,20])
+    assert.deepEqual(count,[960,20,20])
   }
   const begin=Date.now()
   const res=await page.goto(url,{waitUntil:'load'})
@@ -112,16 +116,39 @@ async function check(engine,name,width,height,deviceScaleFactor){
   // Watch live microsteps and freeze an intermediate bubble state.
   await tap('#slow')
   await tap('#play')
-  await page.waitForFunction(()=>speed===.05&&local.data[773]>0)
+  await page.waitForFunction(()=>speed===.02&&local.data[773]>0)
   const counters=()=>page.evaluate(()=>Array.from(local.data.slice(772,775)))
   const first=await counters()
-  await page.waitForTimeout(2400)
+  await page.waitForTimeout(1300)
+  const slow=await page.evaluate(async()=>{
+    const t0=performance.now(),n0=frames,time=d[0]
+    let rings=0,move=0,old=local.wave(6).slice()
+    while(performance.now()-t0<4400){
+      await new Promise(requestAnimationFrame)
+      const h=local.wave(6)
+      if(h.some((a,i)=>a!==old[i]))move++
+      if(stats[3]>0)rings++
+      old.set(h)
+    }
+    const dt=(performance.now()-t0)/1000
+    return {fps:(frames-n0)/dt,speed:(d[0]-time)/dt,count:frames-n0,rings,move,draw:stats}
+  })
+  console.log(name,'isolated surface',slow)
+  assert.ok(slow.rings>0&&slow.move>=slow.count*.9&&Math.abs(slow.speed-.02)<.004)
+  assert.ok((await page.textContent('#flowBadge')).includes('fps'))
+  await shot('playing')
   const second=await counters()
   assert.ok(second[0]>first[0]&&second[1]>=first[1]&&second[2]>first[2])
   await tap('#play')
-  const paused=await counters()
+  const frozenWave=()=>page.evaluate(()=>Array.from(local.wave(6)))
+  const paused=await counters(),pausedWave=await frozenWave()
   await shot('bubble');await page.waitForTimeout(300)
   assert.deepEqual(paused,await counters())
+  assert.deepEqual(pausedWave,await frozenWave())
+  await tap('#phase button:nth-child(2)')
+  await page.waitForFunction(()=>stats[3]===0)
+  await shot('liquid');await tap('#phase button:first-child')
+  await page.waitForFunction(()=>stats[3]>0)
   if(phone)await tap('[data-sheet="observations"]')
   assert.ok(await page.isVisible('#hydraulicData'))
   await shot('local')

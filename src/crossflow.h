@@ -59,12 +59,13 @@ static Parcel across(int j, Parcel liquid, Parcel gas,double dt,Parcel *down,Par
         mix(&outgas,&v,1);
         properties(f,k,0);
         for(int u=0;u<steps;u++){
-            if(watch.j==j&&u<10)memcpy(watch.samples[u][k],f->bead[k],sizeof f->bead[k]);
-            disperse(f,k,ds,entry);
+            if((watch.all||watch.j==j)&&u<10)memcpy(watch.frames[j-1][u][k],f->bead[k],sizeof f->bead[k]);
+            disperse(f,k,ds,entry,u);
         }
         moment(f,k,dt);
-        if(watch.j==j&&steps<=10)memcpy(watch.samples[steps][k],f->bead[k],sizeof f->bead[k]);
+        if((watch.all||watch.j==j)&&steps<=10)memcpy(watch.frames[j-1][steps][k],f->bead[k],sizeof f->bead[k]);
     }
+    ripple(j,f,steps,ds,sum(liquid.n)/dt);
     EACH(i)f->transfer[i]=(outgas.n[i]-incoming.n[i])/dt;
     f->latent=-dot(f->transfer,HV);
     s->liq=(Parcel){0};

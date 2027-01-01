@@ -180,10 +180,11 @@ void step(double dt){
                 properties(f,k,0);
                 double diameter=departure(f,k);
                 f->q[k]=gasVol/NX;
-                for(int u=0;u<count;u++)disperse(f,k,dt/count,diameter);
+                for(int u=0;u<count;u++)disperse(f,k,dt/count,diameter,-1);
             }
         }
     }
+    watch.all=0;
 }
 double *snapshot(void){
     double *r=out;

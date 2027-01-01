@@ -69,19 +69,19 @@ tabs('physics',i=>{
   flowOn=i===0;reset();panel()
 })
 $('slow').onclick=()=>{
-  if(speed===.05){rate(savedSpeed);scene.go('all');highlight('angles',0)}
+  if(speed<=.05)rate(savedSpeed)
   else{
     savedSpeed=$('rate').selectedIndex
     if(!(selected>=1&&selected<=10))selectObject(6,true)
-    if(phase==='liquid'){phase='both';highlight('phase',0)}
-    rate(5);scene.go('bubble',selected);highlight('angles',-1)
+    if(phase!=='both'){phase='both';highlight('phase',0)}
+    rate(6);scene.go('bubble',selected);highlight('angles',-1)
     hydPanel=true;panel()
   }
   dirty=true
 }
 $('viewSieve').onclick=()=>{
   if(!(selected>=1&&selected<=10))return
-  if(speed===.05)rate(savedSpeed)
+  if(speed<=.05)rate(savedSpeed)
   phase='gas';highlight('phase',2);highlight('angles',-1)
   sheet('');scene.go('holes',selected);dirty=true
 }
@@ -124,7 +124,13 @@ function hydInfo(){
 }
 
 tabs('thermo',i=>{ideal=i;updateInputs();trend.mark(now[0])})
-function rate(i){speed=[.5,1,3,10,20,.05][i];$('slow').classList.toggle('on',i===5);$('slow').textContent=i===5?'倍率を戻す':'泡を観察';dirty=true;$('rate').selectedIndex=i;highlight('speeds',i)}
+function rate(i){
+  if(speed<=.05&&i<5){scene.go('all');highlight('angles',0)}
+  speed=[.5,1,3,10,20,.05,.02][i]
+  $('slow').classList.toggle('on',i>=5)
+  $('slow').textContent=i>=5?'倍率を戻す':'泡を観察'
+  dirty=true;$('rate').selectedIndex=i;highlight('speeds',i)
+}
 tabs('speeds',rate);$('rate').onchange=()=>rate($('rate').selectedIndex)
 tabs('phase',i=>phase=['both','liquid','gas'][i])
 tabs('angles',i=>{
@@ -144,7 +150,10 @@ for(const b of $('mobileTabs').children)b.onclick=()=>sheet(b.dataset.sheet)
 function selectObject(id,move){
   selected=id;$('tray').value=String(id);dirty=true
   panel();if(sim)dataUI()
-  if(move&&typeof id==='number'&&id>=0){scene?.go('close',id);highlight('angles',2)}
+  if(move&&typeof id==='number'&&id>=0){
+    const inspect=flowOn&&speed<=.05&&id>0&&id<11
+    scene?.go(inspect?'bubble':'close',id);highlight('angles',inspect?-1:2)
+  }
   if(!move&&matchMedia('(max-width:940px)').matches)sheet('observations')
   if(!move&&document.body.classList.contains('wide'))document.body.classList.remove('wide')
 }
@@ -178,17 +187,23 @@ function legend(){
 }
 $('mode').onchange=legend
 function stream(j,up,t,lane=0){return new Float64Array(sim.memory.buffer,sim.profile(j,up,t,lane),5)}
+function label(id,value){
+  const el=$(id)
+  if(el.textContent!==value)el.textContent=value
+}
 function dataUI(){
   const timed=d[0]>0
-  $('clock').textContent=num(d[0],speed===.05?2:1)
+  label('clock',num(d[0],speed<=.05?2:1))
   const watching=selected>=1&&selected<=10&&flowOn
-  $('flowBadge').hidden=!(watching&&speed===.05)
-  if(watching&&speed===.05){
+  $('flowBadge').hidden=!(watching&&speed<=.05)
+  if(watching&&speed<=.05){
     const f=local.data,j=selected*128
-    $('flowBadge').textContent='第'+selected+'段 ・ '+(f[j+118]>=1?'溢流域':num(f[j+112]*1000,1)+' mm フロス')+' ・ '+(f[j+11]>.5?'上昇 '+num(f[j+15]*100,1)+' cm/s':(tick?'泡の発生待ち':'開始後に蒸気が必要です'))
+    const wet=f[j+112]>.0001
+    const text=f[j+11]>.5?(phase==='liquid'?'液面の波':phase==='gas'?'泡・破裂':'波・破裂'):(d[0]<35?'通常倍率で約40秒まで進めてください':'泡の発生待ち')
+    label('flowBadge','第'+selected+'段  ·  '+text+(wet&&d[0]>=35?'  ·  '+num(f[j+112]*1000,1)+' mm フロス':'')+(playing&&fps?'  ·  '+fps+' fps':''))
   }
   const status=!timed?'空の塔':d[3]>1e-5?'還流中':d[4]>1e-5?'凝縮中':d[301]>1e-5?'蒸気上昇':d[5]>1e-5?'昇温中':values[0]?'原料供給':'供給停止'
-  $('status').textContent=playing?status:timed?'一時停止':'開始待ち'
+  label('status',playing?status:timed?'一時停止':'開始待ち')
   if(matchMedia('(max-width:940px)').matches&&!$('observations').classList.contains('shown'))return
   if(watching&&hydPanel)hydInfo()
   const current=typeof selected==='number'&&selected>=0
@@ -217,7 +232,7 @@ function dataUI(){
   $('note').innerHTML='<b>'+status+'</b> 実加熱 '+num(d[5],1)+' kW ・ 還流 '+num(d[3],2)+' mol/s'
 }
 function run(flag){
-  playing=flag;panel()
+  playing=flag;panel();fpsStart=fps=0
   document.body.classList.toggle('running',flag)
   $('play').innerHTML='<i data-icon>'+icon(flag?'pause':'play')+'</i><strong>'+(flag?'一時停止':tick?'再開':'開始')+'</strong>'
   if(!flag&&tick===0){local.blend(1);d.set(now);before.set(now);acc=0}
@@ -232,14 +247,18 @@ $('helpBtn').onclick=()=>$('help').showModal()
 document.querySelectorAll('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close())
 document.addEventListener('visibilitychange',()=>{last=0})
 addEventListener('resize',()=>{dirty=true})
-let last=0,frames=0,stats=[]
+let last=0,frames=0,stats=[],fpsStart=0,fpsCount=0,fps=0
 function frame(ms){
   const force=playing||dirty
   const elapsed=last?Math.max(0,(ms-last)/1000):0;last=ms
   if(playing&&!document.hidden){
+    if(!fpsStart||elapsed>1){fpsStart=ms;fpsCount=frames}
+    if(ms-fpsStart>=1000){
+      fps=Math.round((frames-fpsCount)*1000/(ms-fpsStart));fpsStart=ms;fpsCount=frames
+    }
     acc+=Math.min(1,elapsed)*speed
     while(acc>=.05){
-      if(flowOn&&acc<.1)local.prepare(selected)
+      if(flowOn&&acc<.1)local.prepare()
       before.set(now);sim.step(.05);tick++;acc-=.05
       now.set(new Float64Array(sim.memory.buffer,sim.snapshot(),320))
       if(tick%10===0)trend.record(now)

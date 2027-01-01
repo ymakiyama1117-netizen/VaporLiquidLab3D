@@ -29,10 +29,17 @@ typedef struct {
     Bead bead[NX][MAXB];
     unsigned serial;
 } Channel;
-// Only the selected tray retains substep visuals for slow-motion playback.
-static struct { int j; Bead samples[11][NX][MAXB]; } watch;
-void observe(int j){watch.j=(j>=1&&j<=10)?j:0;}
-double *sample(int k){return (double*)watch.samples[k>=0&&k<=10?k:0];}
+// Record all trays only on the final integration step before painting.
+// Changing the selected tray then never waits for a new 50 ms sample.
+static struct { int j,all; Bead frames[NS-2][11][NX][MAXB]; } watch;
+void observe(int j){
+    watch.all=j==NS;
+    watch.j=(j>=1&&j<=10)?j:0;
+}
+double *sample(int k,int j){
+    if(j<=0||j>=NS-1)j=watch.j?watch.j:1;
+    return (double*)watch.frames[j-1][k>=0&&k<=10?k:0];
+}
 static struct {int active;Channel tr[NS];double detail[NS][NSLOT];} hydro;
 // Reference values at 293.15 K; thermal slopes are educational estimates.
 // Water, ethanol, propane-1,3-diol; viscosity in mPa s and tension in N/m.
@@ -98,7 +105,9 @@ void flow_mode(int enabled){
 double *resistances(int j,int i){return hydro.tr[j].kfilm[i];}
 double *details(void){return hydro.detail[0];}
 double *bubbles(int j){return (double*)hydro.tr[j].bead;}
+#include "waves.h"
 static void reset_flow(void){
+    memset(sea,0,sizeof sea);
     memset(&hydro,0,sizeof hydro);memset(&watch,0,sizeof watch);
     for(int j=0;j<NS;j++){
         hydro.tr[j].p=P;hydro.tr[j].wall=hydro.tr[j].deck=REF;
@@ -219,7 +228,7 @@ static double departure(Channel *f,int k){
 static unsigned mixId(unsigned x){
     x^=x>>16;x*=0x7feb352dU;x^=x>>15;x*=0x846ca68bU;return x^(x>>16);
 }
-static void disperse(Channel *f,int k,double ds,double diameter){
+static void disperse(Channel *f,int k,double ds,double diameter,int sub){
     Bead *b=f->bead[k];
     const double h=froth(f,k);
     double u=(f->u[k]+(k?f->u[k-1]:f->u[k]))*.5;
@@ -252,6 +261,7 @@ static void disperse(Channel *f,int k,double ds,double diameter){
         p->d*=1+f->rho[k]*(1-f->alpha[k])*GRAV*(mini(p->y,h)-mini(old,h))/(3*pr);
         if(p->y+.5*p->d>=h){
             p->kind=2;p->life=0;p->y=h;f->burst++;
+            if(sub>=0&&h>.0001)disturb(sub,p);
         }
     }
     f->decimated+=births;

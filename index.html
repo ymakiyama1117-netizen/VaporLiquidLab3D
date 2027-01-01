@@ -4,7 +4,7 @@
 <meta name="theme-color" content="#09121e">
 <title>Vapor Lab｜三成分の非定常蒸留</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head><body>
 <header>
  <div class="brand"><svg viewBox="0 0 36 40" width="34" height="38" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M18 2 33 10.7V29L18 38 3 29V10.7Z"/><path d="m4 11 14 8.5L32 11M4 19l14 8.5L32 19M18 19.5V37"/><circle fill="currentColor" stroke="none" cx="18" cy="10" r="3"/></svg>Vapor Lab</div>
@@ -40,7 +40,7 @@
   <div id="legend"></div>
   <div class="camera">
    <div class="tabs" id="angles"><button class="on">全体</button><button>側面</button><button>拡大</button><button>内部</button></div>
-   <button id="slow" title="選択したトレイの泡を0.05倍速で観察">泡を観察</button>
+   <button id="slow" title="選択したトレイの泡を0.02倍速で観察">泡を観察</button>
    <button id="fullscreen" title="装置を大きく表示" aria-label="装置の表示幅を切り替え"><i data-icon="expand"></i></button>
   </div>
   <div id="failure" hidden></div>
@@ -68,8 +68,8 @@
   <button id="play" disabled><i data-icon="play"></i><strong>開始</strong></button>
   <button id="reset" aria-label="空の装置に初期化" title="空の装置に初期化"><i data-icon="reset"></i></button>
   <div id="time"><span>経過時間</span><b id="clock">0.0</b> s</div>
-  <div class="tabs" id="speeds"><button>0.5×</button><button>1×</button><button class="on">3×</button><button>10×</button><button>20×</button><button>0.05×</button></div>
-  <select id="rate" aria-label="時間倍率"><option>0.5×</option><option>1×</option><option selected>3×</option><option>10×</option><option>20×</option><option>0.05×</option></select>
+  <div class="tabs" id="speeds"><button>0.5×</button><button>1×</button><button class="on">3×</button><button>10×</button><button>20×</button><button>0.05×</button><button>0.02×</button></div>
+  <select id="rate" aria-label="時間倍率"><option>0.5×</option><option>1×</option><option selected>3×</option><option>10×</option><option>20×</option><option>0.05×</option><option>0.02×</option></select>
   <div id="status">準備中</div>
  </div>
  <div class="warning">教育用の架空モデルです。実設備の設計・運転・安全判断には使用できません。</div>
@@ -91,8 +91,8 @@
  <p>1本指か左ドラッグで回転、ピンチかホイールで拡大、2本指か右ドラッグで移動。段やラベルを押して選び、「拡大」「内部」で近づきます。「全体」で視点を戻せます。円形の矢印ボタンで、設定を維持したまま空塔に戻ります。</p>
  <p>操作できる範囲は原料 0～2 mol/s、各成分 0～100 mol%、加熱 0～65 kW、還流比 0～6 です。物性モデルは途中で切り替えられます。同じ初期条件で比較するには空塔に戻してください。</p>
  <h3>泡と流れを観察する</h3>
- <p>開始して40秒ほど進め、第6段の「泡を観察」を押すと0.05倍速で近づきます。気泡が接触すると合体し、液面で破裂すると輪が広がります。もう一度押すと元の倍率に戻ります。「流動・伝熱」では選択段の圧力、区画別の液深・温度、代表泡の発生・合体・破裂、熱・物質移動を確認できます。</p>
- <p>流動ありでは浅い液層を流れ方向に6分割し、水位勾配・慣性・抵抗と堰の越流で輸送量を計算します。上向き蒸気から穴の圧力損失を計算し、段圧を気液平衡に反映します。代表泡は気泡群の流れと浮力・抗力で上昇します。全ての微小な泡や渦を解く3D CFDではありません。泡の大きさ、縦横比や移動係数は教育用に近似しています。</p>
+ <p>開始して40秒ほど進め、第6段の「泡を観察」を押すと0.02倍速でその段だけを表示します。液面では泡の破裂に合わせて波紋が広がり、飛沫が落ちます。液相のみを選ぶと波の形を観察できます。表示中の fps は直近の描画速度です。もう一度押すと元の倍率に戻ります。「流動・伝熱」では選択段の圧力、区画別の液深・温度、代表泡の発生・合体・破裂、熱・物質移動を確認できます。</p>
+ <p>流動ありでは浅い液層を流れ方向に6分割し、水位勾配・慣性・抵抗と堰の越流で輸送量を計算します。上向き蒸気から穴の圧力損失を計算し、段圧を気液平衡に反映します。代表泡は気泡群の流れと浮力・抗力で上昇します。液面は流入変化と代表泡の破裂で励起される減衰波で近似しています。波の高さと飛沫は見やすく拡大しています。全ての微小な泡や渦を解く3D CFDではありません。泡の大きさ、縦横比や移動係数は教育用に近似しています。</p>
  <p>「完全混合」は初版の等圧段モデルです。計算方式は空塔で選べます。圧力の色はトレイ液底または段の気相圧、液速の色は各区画の出口速度の絶対値です。未計算の場所は灰色です。</p>
  <h3>色と数値の読み方</h3>
  <p>水は青、エタノールは赤、1,3-プロパンジオール（1,3-PDO）は黄です。ほぼ均等な混合液は暗く、偏るほど明るくなります。色は識別用で、実際の色ではありません。光沢や厚みでも変わるので、正確な割合は棒グラフで確認してください。「—」は相や流れが存在しない場合にも表示します。</p>
@@ -110,5 +110,5 @@
  <p>本教材は架空の段モデルです。実設備の起動手順、設計、運転、安全判断には使用できません。</p>
  </div>
 </dialog>
-<script src="vendor/three.js"></script><script src="model.js?v=3"></script><script src="flowview.js?v=3"></script><script src="scene.js?v=3"></script><script src="history.js"></script><script src="app.js?v=3"></script>
+<script src="vendor/three.js"></script><script src="model.js?v=4"></script><script src="flowview.js?v=4"></script><script src="scene.js?v=4"></script><script src="history.js"></script><script src="app.js?v=4"></script>
 </body></html>

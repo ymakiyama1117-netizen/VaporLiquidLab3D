@@ -11,7 +11,7 @@ function createColumn(host, selectObject) {
   control.zoomSpeed=1.2;control.panSpeed=.8;control.screenSpacePanning=true
   const cV=V(),tV=V(),trayY=i=>3.43-(i-1)*.795,rad=1.24
   // Keep the drawing buffer stable during playback on mobile WebKit.
-  const pixelLimit=matchMedia('(max-width:940px)').matches?1.1:1.4
+  const pixelLimit=matchMedia('(max-width:940px)').matches?1:1.4
   let redraw=true,W,H,goal,view='all',focus=6
   const position=(i)=>i===0?V(2.65,3.87,0):i===11?V(0,-5.03,0):V(0,trayY(i)+.32,0)
   function go(mode,i=focus,snap=false){
@@ -24,7 +24,7 @@ function createColumn(host, selectObject) {
     if(mode==='holes'){
       center.set(i%2?.30:-.30,trayY(i),0)
       offset.set(.045,.63,.33)
-    }else if(mode==='bubble'){center.x=i%2?.41:-.41;center.y-=.12;offset.set(.07,.165,1).setLength(Math.max(3.42,2.9*H/W))}
+    }else if(mode==='bubble'){center.x=i%2?.22:-.22;center.z=.05;offset.set(.22,.60,1).setLength(Math.max(2.32,1.80*H/W))}
     else if(mode!=='inside')offset.setLength(d)
     else center.add(V(.18,-.035,-.27))
     goal={pos:center.clone().add(offset),center}
@@ -52,7 +52,7 @@ function createColumn(host, selectObject) {
   }
   resize();new ResizeObserver(resize).observe(host)
   control.addEventListener('change',()=>redraw=true)
-  control.addEventListener('start',()=>{goal=null;view='free'})
+  control.addEventListener('start',()=>{goal=null;if(view!=='bubble')view='free'})
   const vert='varying vec3 vN,vP; varying vec2 vUv; void main(){vUv=uv;vN=normalize(normalMatrix*normal);vec4 p=modelViewMatrix*vec4(position,1.);vP=p.xyz;gl_Position=projectionMatrix*p;}'
   function surface(kind,color,alpha=1){
     const transparent=kind!==0
@@ -111,7 +111,11 @@ function createColumn(host, selectObject) {
     mesh.position.copy(p);mesh.userData.id=id;mesh.updateMatrixWorld();targets.push(mesh)
   }
   function flange(y,r,h,bolts=0){
-    cyl(V(0,y,0),r,h,dark);hoop(V(0,y+h*.43,0),r,.027,rim);hoop(V(0,y-h*.43,0),r,.027,metal)
+    // A solid cylinder here masks two complete sieves and the bottom outlet.
+    const bore=1.212
+    for(const radius of [bore,r])cyl(V(0,y,0),radius,h,dark,yAxis,60,true)
+    for(const side of [-1,1])part(new T.RingGeometry(bore,r,60).rotateX(-pi/2),dark,V(0,y+side*h*.5,0))
+    hoop(V(0,y+h*.43,0),r,.027,rim);hoop(V(0,y-h*.43,0),r,.027,metal)
     for(let k=0;k<bolts;k++){
       const a=k*tau/bolts
       cyl(V(r*Math.cos(a),y,r*Math.sin(a)),.046,h+.04,metal,yAxis,6)
@@ -231,7 +235,7 @@ function createColumn(host, selectObject) {
   conduit([[cx-.2,2.93,0],[cx-.2,2.61,0],[1.72,2.61,0],[1.72,3.96,0],[-1.02,3.96,0],[-1.02,3.66,.08]],.106,0,0,.75)
   cyl(V(1.72,2.98,0),.176,.28,dark);hoop(V(1.72,2.98,0),.185,.033,cyan)
   conduit([[cx+.2,2.93,0],[cx+.2,2.31,0],[4,2.31,0]],.11,'D')
-  conduit([[-4.11,-.14,.11],[-2.11,-.14,.11],[-2.11,-.31,.11],[-1.58,-.31,.11],[-1.58,-.31,-1.40],[1.02,-.31,-1.40],[1.02,-.31,-.15]],.14,-1,0,.5)
+  conduit([[-4.11,-.14,.11],[-2.11,-.14,.11],[-2.11,-.09,.11],[-1.58,-.09,.11],[-1.58,-.09,-1.40],[1.10,-.09,-1.40],[1.10,-.09,-.24]],.112,-1,0,.5)
   conduit([[1.12,-5.12,.11],[2.27,-5.12,.11],[2.27,-5.37,.11],[3.84,-5.37,.11]],.125,'B')
   for(const [x,y] of [[-3.18,-.14],[3.5,2.31],[3,-5.37]]){
     cyl(V(x,y,.08),.20,.23,dark,side,18);cyl(V(x,y+.18,.08),.04,.30,metal)
@@ -254,6 +258,7 @@ function createColumn(host, selectObject) {
     press=null
     const r=canvas.getBoundingClientRect()
     pickRay.setFromCamera(new T.Vector2(2*(e.clientX-r.x)/W-1,1-2*(e.clientY-r.y)/H),camera)
+    if(view==='bubble')return
     const hit=pickRay.intersectObjects(targets)[0];if(hit)selectObject(hit.object.userData.id,false)
   })
   for(const [name,id,p,dx,dy] of [['原料',-1,[-3.34,-.14,.12],0,-28],['全凝縮器',0,[2.69,4.58,0],0,-17],['還流','R',[1.72,2.67,0],-2,26],['留出','D',[3.84,2.31,0],0,26],['塔底液','B',[3.65,-5.37,0],0,-28],['リボイラー',11,[-1.38,-4.93,0],-58,0]]){
@@ -279,6 +284,8 @@ function createColumn(host, selectObject) {
     colors[p]=c[0];colors[p+1]=c[1];colors[p+2]=c[2]
   }
   const fract=x=>x-Math.floor(x),rand=i=>fract(Math.sin(i*54.243+11.4)*48754.564)
+  const frustum=new T.Frustum(),pv=new T.Matrix4()
+  const bounds=new T.Box3()
   let diagnostics=[0,0,0]
   const seeds=Array.from({length:150},(_,k)=>[rand(k),rand(k+162),rand(k+353),rand(k+611)])
   function draw(state){
@@ -291,8 +298,15 @@ function createColumn(host, selectObject) {
     }
     control.update();if(!redraw&&!goal&&!state.force)return diagnostics
     redraw=false;camera.updateMatrixWorld()
+    frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     const far=camera.position.distanceTo(control.target)>13
-    for(const batch of batches)batch.mesh.geometry=far?batch.lo:batch.hi
+    // Isolate a single tray for slow observation. Other decks, braces
+    // and the glass cannot occlude its free surface from a steep angle.
+    const solo=view==='bubble'&&focus>=1&&focus<=10&&state.local
+    for(const batch of batches){
+      batch.mesh.visible=!solo||batch.mesh===plates[focus-1]
+      if(batch.mesh.visible)batch.mesh.geometry=far?batch.lo:batch.hi
+    }
     for(let n=0;n<plates.length;n++){
       const k=(n+1)*128
       const color=mode==='temp'&&state.local?tint(d,0,state.local.data[k+120],0):[.55,.71,.83]
@@ -301,7 +315,7 @@ function createColumn(host, selectObject) {
     material.uniforms.res.value=canvas.height/(2*Math.tan(camera.fov*pi/360))
     count=0
     heater.color.setRGB(.26+.74*Math.min(1,d[5]/36),.05+.20*d[5]/65,.015)
-    selection.visible=typeof selected==='number'&&selected>=0
+    selection.visible=!solo&&typeof selected==='number'&&selected>=0
     if(selection.visible){
       const i=selected
       selection.position.set(i===0?cx:0,i===0?2.89:i===11?-5.40:trayY(i)+.05,0)
@@ -309,7 +323,11 @@ function createColumn(host, selectObject) {
     }
     for(const {j,p,r,max,cap,mesh,lip,mat} of pools){
       const resolved=state.local&&j>0&&j<11
-      if(j>0)drawFilm(state,j,p,dot,far)
+      bounds.min.set(p.x-r,p.y-1.31,p.z-r)
+      bounds.max.set(p.x+r,p.y+1.35,p.z+r)
+      const visible=solo?j===focus:far||frustum.intersectsBox(bounds)
+      if(j>0)drawFilm.draw(state,j,p,dot,far,visible)
+      if(!visible){mesh.visible=lip.visible=false;continue}
       const a=32+24*j,n=d[a],h=resolved?Math.min(.62,9.4*state.local.data[j*128+112]):Math.min(max,max*n/cap),flow=d[a+3],v=d[a+5],vin=d[a+4]
       const c=tint(d,a+6,d[a+1],flow,d[a+21])
       mesh.visible=lip.visible=!resolved&&liquid&&h>.00003
@@ -325,7 +343,7 @@ function createColumn(host, selectObject) {
           }
         }
       }
-      if(!gas)continue
+      if(!gas||solo)continue
       const g=tint(d,a+9,d[a+20],v,d[a+21]).map(q=>.16+.84*q)
       if(j>0&&d[a+12]>1e-7){
         const high=j===1?4.53:j===11?trayY(10):trayY(j-1)
@@ -359,7 +377,7 @@ function createColumn(host, selectObject) {
         }
       }
     }
-    for(const line of pipes){
+    if(!solo)for(const line of pipes){
       const {samples,id,lag,r,n,gas:up}=line
       if(up?!gas:!liquid)continue
       const fall=state.local&&id>=1&&id<=10&&!up
@@ -380,12 +398,13 @@ function createColumn(host, selectObject) {
         dot(p.x,p.y,p.z,r*Math.min(1.82,.64+Math.sqrt(q)*1.1)*(fall?Math.sqrt(.3/(.16+f))*.94:1),pulse?c.map(q=>q*.65+.49):c,up?.46:.96,up)
       }
     }
+    const bursts=drawFilm.flush()
     sprites.setDrawRange(0,count)
     for(const a of Object.values(sprites.attributes)){
       a.clearUpdateRanges()
       if(count){a.addUpdateRange(0,3*count);a.needsUpdate=true}
     }
-    const labels=camera.position.distanceTo(control.target)>15&&Math.abs(camera.position.z)>9
+    const labels=!solo&&camera.position.distanceTo(control.target)>15&&Math.abs(camera.position.z)>9
     for(const tag of anchors){
       const v=tV.copy(tag.p).project(camera),x=(v.x+1)*W/2+tag.dx,y=(1-v.y)*H/2+tag.dy
       tag.el.hidden=!labels||v.z>1||x<-20||x>W+20||y<0||y>H
@@ -395,7 +414,7 @@ function createColumn(host, selectObject) {
     }
     renderer.render(scene,camera)
     if(copy){copy.clearRect(0,0,canvas.width,canvas.height);copy.drawImage(renderer.domElement,0,0)}
-    return diagnostics=[count,renderer.info.render.calls,renderer.info.render.triangles]
+    return diagnostics=[count,renderer.info.render.calls,renderer.info.render.triangles,bursts]
   }
   return {draw,go,sieves:plates}
 }
