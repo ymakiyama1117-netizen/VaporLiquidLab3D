@@ -96,6 +96,15 @@ Windows PC 上で Playwright を使い、空塔から還流と製品流出、停
 - 初期読み込みは8ファイルで約829 kB。ファイル単位の gzip 合計約230 kB。38,551 バイトの Wasm は model.js に埋め込み、ブラウザは model.wasm を二重取得しません。通信量は圧縮方式・キャッシュに依存します。
 - **iPhone Safari と Android の実機は未確認です。** スマホ画面の模擬は実機の速度や発熱を示しません。Windows 版 WebKit では動きが粗くなります。全ジェスチャや長時間の負荷は未検証です。
 
+### GitHub Pages での確認
+
+[公開 URL](https://ymakiyama1117-netizen.github.io/VaporLiquidLab3D/) の実行コード 54677d0 について、入口の HTML、CSS、JavaScript 群と検査用 Wasm の9ファイルが HTTP 200 で、すべてローカル版とバイト単位で一致しました。両ブラウザで上記の操作、3D画面の輝度、両側からの貫通と板面への衝突を再検査しました。加熱設定ゼロへの変更から35シミュレーション秒以上経つと、両方で塔底の蒸気発生量が 0、留出量が 10⁻¹⁵ mol/s 未満になりました。
+
+|公開版の環境（上記と同じ測定条件）|2フレーム目まで|平均 fps|実時間倍率|ブラウザのプライベートメモリ概算|
+|---|---:|---:|---:|---:|
+|Chromium 151|1.34 s|57.1|10.01×|290 MiB|
+|Windows 版 WebKit 26.5、タッチ模擬|1.12 s|8.5|10.03×|1,173 MiB|
+
 ### 再試験
 
 Playwright と対象ブラウザを準備し、リポジトリ直下で `node tests/browser.cjs index.html` を実行します。第1引数を公開 URL にすれば配信版をテストできます。第2引数に既存の記録用ディレクトリを指定すると画面を保存します。Windows で環境変数 WINDOWS_GPU=1 を指定すると Chromium の D3D11 経路、指定しなければヘッドレスのソフトウェア経路を使います。BROWSER_MEMORY_PROBE=1 は Windows と Python の psutil がある場合に限り、試験プロセス配下を集計します。
