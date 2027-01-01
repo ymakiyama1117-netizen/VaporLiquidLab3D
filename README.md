@@ -48,7 +48,7 @@ PC は左ドラッグで回転、ホイールでズーム、右ドラッグで�
 
 回帰に使わなかった 101.3 kPa の三成分39点で泡点の平均絶対誤差は NRTL 1.23 K、理想溶液 4.99 K。「流動あり」の標準条件 600 s で留出中のエタノールは 77.91 mol%、塔底の PDO は 41.95 mol%。試験した条件の累積成分収支残差は最大 7.35 × 10⁻¹¹ mol 以下です。PDO の低圧蒸気圧は別文献の1点と約30%の差があり、濃縮の傾向を学ぶ範囲に限ってください。
 
-PC の Chromium とスマートフォンの画面寸法・タッチ操作を模擬した Windows 版 WebKit で試験しました。iPhone Safari と Android の実機は未確認です。Windows 版 WebKit の描画速度には課題が残ります。[数値試験、性能、端末の限界](VALIDATION.md) と [物性の出典・範囲](THERMO.md) を参照してください。
+[公開版](https://ymakiyama1117-netizen.github.io/VaporLiquidLab3D/) を PC の Chromium と、スマートフォンの画面寸法・タッチ操作を模擬した Windows 版 WebKit で試験しました。10×で全体を表示した際の平均はそれぞれ 56.6 fps、9.0 fps でした。iPhone Safari と Android の実機は未確認です。Windows 版 WebKit の描画速度には課題が残ります。[数値試験、性能、端末の限界](VALIDATION.md) と [物性の出典・範囲](THERMO.md) を参照してください。
 
 ## ローカル実行と再ビルド
 
